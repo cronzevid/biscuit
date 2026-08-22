@@ -28,7 +28,6 @@
 #include "fontIds.h"
 
 namespace {
-constexpr int batteryPercentSpacing = 4;
 constexpr int hPaddingInSelection = 8;
 constexpr int cornerRadius = 6;
 constexpr int topHintButtonY = 345;
@@ -79,26 +78,18 @@ const uint8_t* iconForName(UIIcon icon, int size) {
 }
 }  // namespace
 
-void NoirTheme::drawBatteryRight(const GfxRenderer& renderer, Rect rect, const bool showPercentage) const {
-  if (!showPercentage) return;
-  const uint16_t percentage = powerManager.getBatteryPercentage();
-  const auto percentageText = std::to_string(percentage) + "%";
-  const int textWidth = renderer.getTextWidth(SMALL_FONT_ID, percentageText.c_str());
-  // White text on black header background
-  renderer.drawText(SMALL_FONT_ID, rect.x - textWidth, rect.y, percentageText.c_str(), false);
-}
-
 void NoirTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle) const {
-  // Fill entire header area with black
   renderer.fillRect(rect.x, rect.y, rect.width, rect.height, true);
 
-  // Battery percentage in white (right side)
   const bool showBatteryPercentage =
       SETTINGS.hideBatteryPercentage != CrossPointSettings::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
-  const int batteryX = rect.x + rect.width - 12 - NoirMetrics::values.batteryWidth;
-  drawBatteryRight(renderer,
-                   Rect{batteryX, rect.y + 5, NoirMetrics::values.batteryWidth, NoirMetrics::values.batteryHeight},
-                   showBatteryPercentage);
+  if (showBatteryPercentage) {
+    const int batteryX = rect.x + rect.width - 12 - NoirMetrics::values.batteryWidth;
+    const uint16_t percentage = powerManager.getBatteryPercentage();
+    const auto percentageText = std::to_string(percentage) + "%";
+    const int textWidth = renderer.getTextWidth(SMALL_FONT_ID, percentageText.c_str());
+    renderer.drawText(SMALL_FONT_ID, batteryX - textWidth, rect.y + 5, percentageText.c_str(), false);
+  }
 
   int maxTitleWidth =
       rect.width - NoirMetrics::values.contentSidePadding * 2 - (subtitle != nullptr ? maxSubtitleWidth : 0);
@@ -174,7 +165,9 @@ void NoirTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
                          const std::function<std::string(int index)>& rowTitle,
                          const std::function<std::string(int index)>& rowSubtitle,
                          const std::function<UIIcon(int index)>& rowIcon,
-                         const std::function<std::string(int index)>& rowValue, bool highlightValue) const {
+                         const std::function<std::string(int index)>& rowValue, bool highlightValue,
+                         const std::function<bool(int index)>& rowDimmed) const {
+  (void)rowDimmed;
   int rowHeight =
       (rowSubtitle != nullptr) ? NoirMetrics::values.listWithSubtitleRowHeight : NoirMetrics::values.listRowHeight;
   int pageItems = rect.height / rowHeight;
@@ -243,7 +236,7 @@ void NoirTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, 
           // Draw white background behind icon so it's visible on black selection
           renderer.fillRect(iconX - 1, itemY + iconY - 1, iconSize + 2, iconSize + 2, false);
         }
-        renderer.drawIcon(iconBitmap, iconX, itemY + iconY, iconSize, iconSize);
+        renderer.drawIcon(iconBitmap, iconX, itemY + iconY, iconSize);
       }
     }
 
@@ -304,7 +297,7 @@ void NoirTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
           // White background behind icon so it's visible on black
           renderer.fillRect(textX - 1, textY + 2, mainMenuIconSize + 2, mainMenuIconSize + 2, false);
         }
-        renderer.drawIcon(iconBitmap, textX, textY + 3, mainMenuIconSize, mainMenuIconSize);
+        renderer.drawIcon(iconBitmap, textX, textY + 3, mainMenuIconSize);
         textX += mainMenuIconSize + hPaddingInSelection + 2;
       }
     }

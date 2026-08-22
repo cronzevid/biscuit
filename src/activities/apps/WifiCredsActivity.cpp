@@ -31,7 +31,7 @@ void WifiCredsActivity::launchSsidKeyboard() {
 void WifiCredsActivity::launchPassKeyboard() {
   state = INPUT_PASS;
   startActivityForResult(
-      std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, "WiFi Password", "", 63),
+      std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, "WiFi Password", "", 63, InputType::Password),
       [this](const ActivityResult& result) {
         if (result.isCancelled) {
           finish();
