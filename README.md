@@ -264,6 +264,27 @@ Three UI themes, selectable in Settings:
   oui.txt         # IEEE OUI vendor database (user-provided)
 ```
 
+
+## USB-locked devices (Xteink Unlocker)
+
+Some Xteink units purchased from third-party stores (e.g. AliExpress) ship with USB flashing locked from the factory.
+If your device is locked, you will need to use the **Xteink Unlocker** tool available at
+https://crosspointreader.com/#unlock-tool before you can flash custom firmware.
+
+**You do not need this tool if you bought your device directly from xteink.com.** Those units are not locked.
+
+**Not sure if your device is locked?** Power it on, connect the USB-C cable, and try flashing via the web flasher first (see
+[Installing](#installing) below). If the browser's serial device picker does not show your device, try a different
+USB port or browser before assuming the device is locked. Only reach for the unlocker if the device still doesn't appear.
+
+> ### ⚠️ WARNING: READ THIS BEFORE USING THE UNLOCKER ⚠️
+>
+> **The only officially supported firmwares in the unlock tool are CrossPoint and CrossInk.**
+>
+> Flashing any other firmware on a USB-locked device may **permanently brick the device** or leave it **permanently
+> stuck on that firmware with no recovery path**. Once USB flashing is re-locked, your only way back is via OTA, and if
+> the firmware you flashed doesn't support OTA, **there is no way out**.
+
 ## Installing
 
 ### Web flasher (recommended)
@@ -277,17 +298,40 @@ To revert to stock firmware, use the same site or press "Swap boot partition" at
 ### Manual
 
 ```bash
-git clone --recursive https://github.com/yattsu/biscuit
+git clone --recursive https://github.com/cronzevid/biscuit
 cd biscuit
 pio run --target upload
 ```
+
+
+## Custom SD-card fonts
+
+Convert your own TTF/OTF files into `.cpfont` files that load from the SD card. No firmware reflash is needed.
+
+1. Go to https://crosspointreader.com/fonts and open the "SD-card font builder" form.
+2. Upload up to four styles (regular, bold, italic, bold-italic), set the family name, point sizes, and Unicode range.
+3. Download the generated `.cpfont` files.
+4. Copy them to your SD card under `/fonts/YourFont/` (or `/.fonts/YourFont/` to hide the folder).
+5. Select the font on the device from the font settings.
+
+Conversion runs the firmware repo's `lib/EpdFont/scripts/fontconvert_sdcard.py` script unmodified, so output matches a local host build.
+
+## Documentation
+
+- [User Guide](./USER_GUIDE.md)
+- [Web server usage](./docs/webserver.md)
+- [Web server endpoints](./docs/webserver-endpoints.md)
+- [Project scope](./SCOPE.md)
+- [Contributing docs](./docs/contributing/README.md)
+- [Touch and UI development](./docs/contributing/touch-and-ui.md) - FreeInkUI components for new screens, the touch bridge for existing ones, and build envs for the non-Xteink touch devices
 
 ## Development
 
 ### Prerequisites
 
-- PlatformIO Core or VS Code + PlatformIO IDE
+- [pioarduino](https://github.com/pioarduino/pioarduino) or VS Code + pioarduino plugin (PlatformIO Core also works)
 - Python 3.8+
+- `clang-format` 21
 - USB-C data cable
 - Xteink X4
 
@@ -302,6 +346,33 @@ pio run -j 16
 ```bash
 # Linux / macOS
 pio run -j 16
+```
+
+
+### Nix/NixOS
+
+Nix/NixOS users can enter the development shell with either `nix develop` (flakes) or `nix-shell`:
+
+```bash
+nix develop -f nix
+# or
+nix-shell nix
+```
+
+To flash a connected ESP32-C3 device, enable PlatformIO's udev rules in your NixOS configuration:
+
+```nix
+services.udev.packages = with pkgs; [ platformio-core.udev ];
+```
+
+After rebuilding the system configuration, reconnect the device or reload udev rules.
+
+### Contributor pre-PR checks
+
+```bash
+./bin/clang-format-fix
+pio check -e default
+pio run -e default
 ```
 
 ### Adding translations
@@ -320,6 +391,8 @@ See [i18n docs](./docs/i18n.md) for details.
 python3 -m pip install pyserial colorama matplotlib
 python3 scripts/debugging_monitor.py
 ```
+
+The script auto-detects the serial port. You can also pass one explicitly (for example `/dev/ttyACM0` on Linux, `/dev/cu.usbmodem2101` on macOS, or `COM7` on Windows).
 
 The debug monitor shows color-coded logs and a real-time memory graph.
 

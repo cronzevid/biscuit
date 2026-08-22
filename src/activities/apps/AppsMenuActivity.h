@@ -14,6 +14,7 @@ class AppsMenuActivity final : public Activity {
   void onEnter() override;
   void loop() override;
   void render(RenderLock&&) override;
+  bool isHomeActivity() const override { return true; }
 
  private:
   int selectorIndex = 0;
