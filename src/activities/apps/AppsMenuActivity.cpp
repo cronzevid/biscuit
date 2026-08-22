@@ -89,7 +89,7 @@
 #include "activities/home/RecentBooksActivity.h"
 #include "activities/settings/OpdsServerListActivity.h"
 #include "activities/settings/SettingsActivity.h"
-#include "activities/network/NetworkModeSelectionActivity.h"
+#include "activities/network/CrossPointWebServerActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include <esp_system.h>
@@ -275,7 +275,7 @@ void AppsMenuActivity::loop() {
                 AppCategoryActivity::SectionHeader("PREFERENCES"),
                 {"Settings", "Display, reader, controls, system", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SettingsActivity>(r, m); }},
                 AppCategoryActivity::SectionHeader("FILE TRANSFER"),
-                {"WiFi Transfer", "Upload/download via WiFi", UIIcon::Transfer, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<NetworkModeSelectionActivity>(r, m); }},
+                {"WiFi Transfer", "Upload/download via WiFi", UIIcon::Transfer, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<CrossPointWebServerActivity>(r, m); }},
                 AppCategoryActivity::SectionHeader("SYSTEM"),
                 {"Task Manager", "View heap, uptime, activity stack", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<TaskManagerActivity>(r, m); }},
                 {"Battery", "Battery level + history graph", UIIcon::File, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<BatteryMonitorActivity>(r, m); }},
@@ -492,7 +492,7 @@ void AppsMenuActivity::loop() {
               AppCategoryActivity::SectionHeader("PREFERENCES"),
               {"Settings", "Display, reader, controls, system", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SettingsActivity>(r, m); }},
               AppCategoryActivity::SectionHeader("FILE TRANSFER"),
-              {"WiFi Transfer", "Upload/download via WiFi", UIIcon::Transfer, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<NetworkModeSelectionActivity>(r, m); }},
+              {"WiFi Transfer", "Upload/download via WiFi", UIIcon::Transfer, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<CrossPointWebServerActivity>(r, m); }},
               AppCategoryActivity::SectionHeader("SYSTEM"),
               {"Task Manager", "View heap, uptime, activity stack", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<TaskManagerActivity>(r, m); }},
               {"Battery", "Battery level + history graph", UIIcon::File, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<BatteryMonitorActivity>(r, m); }},
