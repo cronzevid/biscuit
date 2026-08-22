@@ -194,13 +194,16 @@ void CrossPointWebServer::begin() {
 
   server->begin();
 
-  // Start WebSocket server for fast binary uploads
-  LOG_DBG("WEB", "Starting WebSocket server on port %d...", wsPort);
+  LOG_DBG("WEB", "Starting WebSocket server on port %d (heap=%d)...", wsPort, ESP.getFreeHeap());
   wsServer.reset(new WebSocketsServer(wsPort));
-  wsInstance = const_cast<CrossPointWebServer*>(this);
-  wsServer->begin();
-  wsServer->onEvent(wsEventCallback);
-  LOG_DBG("WEB", "WebSocket server started");
+  if (!wsServer) {
+    LOG_ERR("WEB", "WebSocket alloc failed heap=%d; HTTP-only", ESP.getFreeHeap());
+  } else {
+    wsInstance = const_cast<CrossPointWebServer*>(this);
+    wsServer->begin();
+    wsServer->onEvent(wsEventCallback);
+    LOG_DBG("WEB", "WebSocket server started (heap=%d)", ESP.getFreeHeap());
+  }
 
   udpActive = udp.begin(LOCAL_UDP_PORT);
   LOG_DBG("WEB", "Discovery UDP %s on port %d", udpActive ? "enabled" : "failed", LOCAL_UDP_PORT);
@@ -358,9 +361,28 @@ CrossPointWebServer::WsUploadStatus CrossPointWebServer::getWsUploadStatus() con
   return status;
 }
 
-static void sendHtmlContent(WebServer* server, const char* data, size_t len) {
+static void sendGzipProgmem(WebServer* server, const char* contentType, const char* data, size_t len) {
   server->sendHeader("Content-Encoding", "gzip");
-  server->send_P(200, "text/html", data, len);
+  server->setContentLength(len);
+  server->send(200, contentType, "");
+  NetworkClient client = server->client();
+  constexpr size_t kChunk = 1024;
+  size_t sent = 0;
+  while (sent < len) {
+    resetTaskWatchdogIfSubscribed();
+    const size_t n = std::min(kChunk, len - sent);
+    const size_t wrote = client.write(reinterpret_cast<const uint8_t*>(data + sent), n);
+    if (wrote == 0) {
+      LOG_ERR("WEB", "PROGMEM send stalled at %u/%u bytes (%s)", static_cast<unsigned>(sent),
+              static_cast<unsigned>(len), contentType);
+      break;
+    }
+    sent += wrote;
+  }
+}
+
+static void sendHtmlContent(WebServer* server, const char* data, size_t len) {
+  sendGzipProgmem(server, "text/html", data, len);
 }
 
 void CrossPointWebServer::handleRoot() const {
@@ -369,8 +391,7 @@ void CrossPointWebServer::handleRoot() const {
 }
 
 void CrossPointWebServer::handleJszip() const {
-  server->sendHeader("Content-Encoding", "gzip");
-  server->send_P(200, "application/javascript", jszip_minJs, jszip_minJsCompressedSize);
+  sendGzipProgmem(server.get(), "application/javascript", jszip_minJs, jszip_minJsCompressedSize);
   LOG_DBG("WEB", "Served jszip.min.js");
 }
 
@@ -496,7 +517,10 @@ void CrossPointWebServer::scanFiles(const char* path, const std::function<void(F
 bool CrossPointWebServer::isEpubFile(const String& filename) const { return FsHelpers::hasEpubExtension(filename); }
 
 void CrossPointWebServer::handleFileList() const {
+  LOG_DBG("WEB", "Serving /files (gzip=%u, heap=%d)", static_cast<unsigned>(sizeof(FilesPageHtml)),
+          ESP.getFreeHeap());
   sendHtmlContent(server.get(), FilesPageHtml, sizeof(FilesPageHtml));
+  LOG_DBG("WEB", "Served /files (heap=%d)", ESP.getFreeHeap());
 }
 
 void CrossPointWebServer::handleFileListData() const {
