@@ -61,6 +61,7 @@ size_t MedicalCardActivity::fieldMaxLen(int index) {
 
 void MedicalCardActivity::loadFromSd() {
   memset(&info, 0, sizeof(info));
+  Storage.recoverAtomic(SAVE_PATH);
   auto file = Storage.open(SAVE_PATH);
   if (file) {
     file.read(reinterpret_cast<uint8_t*>(&info), sizeof(info));
@@ -70,11 +71,7 @@ void MedicalCardActivity::loadFromSd() {
 
 void MedicalCardActivity::saveToSd() {
   Storage.mkdir("/biscuit");
-  auto file = Storage.open(SAVE_PATH, O_WRITE | O_CREAT | O_TRUNC);
-  if (file) {
-    file.write(reinterpret_cast<const uint8_t*>(&info), sizeof(info));
-    file.close();
-  }
+  Storage.writeFileAtomic(SAVE_PATH, reinterpret_cast<const uint8_t*>(&info), sizeof(info));
 }
 
 // ----------------------------------------------------------------

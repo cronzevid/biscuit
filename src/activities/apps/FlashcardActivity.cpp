@@ -2,6 +2,7 @@
 
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <Logging.h>
 #include <string>
 
 #include <cstring>
@@ -54,6 +55,12 @@ bool FlashcardActivity::loadDeck(const std::string& path) {
     strncpy(card.front, line, sizeof(card.front) - 1);
     strncpy(card.back, comma + 1, sizeof(card.back) - 1);
     cards.push_back(card);
+    // Each card is ~264 bytes on a ~380 KB heap with no PSRAM: an unbounded deck would exhaust
+    // memory and, with -fno-exceptions, abort.
+    if (cards.size() >= MAX_CARDS) {
+      LOG_INF("FLASH", "Deck truncated to %u cards", static_cast<unsigned>(MAX_CARDS));
+      break;
+    }
   }
   file.close();
   return !cards.empty();

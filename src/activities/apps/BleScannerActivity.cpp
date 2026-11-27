@@ -131,68 +131,75 @@ void BleScannerActivity::disconnect() {
 // ---- service / characteristic enumeration ----
 
 void BleScannerActivity::enumerateServices() {
-  services.clear();
-  if (!pClient || !connected) return;
-
-  auto* svcMap = pClient->getServices();
-  if (!svcMap) return;
-
-  int count = 0;
-  for (auto& pair : *svcMap) {
-    if (count >= 20) break;
-    ServiceInfo info;
-    info.uuid = pair.first;
-    const char* resolved = resolveServiceName(pair.first);
-    if (resolved) {
-      info.name = resolved;
-    } else {
-      info.name = (pair.first.size() >= 8) ? pair.first.substr(4, 4) : pair.first;
+  // Build into a local container (BLE calls may block); swap under the lock.
+  std::vector<ServiceInfo> local;
+  if (pClient && connected) {
+    auto* svcMap = pClient->getServices();
+    if (svcMap) {
+      int count = 0;
+      for (auto& pair : *svcMap) {
+        if (count >= 20) break;
+        ServiceInfo info;
+        info.uuid = pair.first;
+        const char* resolved = resolveServiceName(pair.first);
+        if (resolved) {
+          info.name = resolved;
+        } else {
+          info.name = (pair.first.size() >= 8) ? pair.first.substr(4, 4) : pair.first;
+        }
+        auto* charMap = pair.second->getCharacteristics();
+        info.charCount = charMap ? static_cast<int>(charMap->size()) : 0;
+        local.push_back(std::move(info));
+        count++;
+      }
     }
-    auto* charMap = pair.second->getCharacteristics();
-    info.charCount = charMap ? static_cast<int>(charMap->size()) : 0;
-    services.push_back(std::move(info));
-    count++;
   }
+  RenderLock lock;
+  services = std::move(local);
 }
 
 void BleScannerActivity::enumerateCharacteristics(int serviceIndex) {
-  characteristics.clear();
-  if (!pClient || !connected || serviceIndex < 0) return;
-
-  auto* svcMap = pClient->getServices();
-  if (!svcMap) return;
-
-  int si = 0;
-  for (auto& spair : *svcMap) {
-    if (si == serviceIndex) {
-      auto* charMap = spair.second->getCharacteristics();
-      if (!charMap) return;
-      int ci = 0;
-      for (auto& cpair : *charMap) {
-        if (ci >= 30) break;
-        CharInfo info;
-        info.uuid = cpair.first;
-        const char* resolved = resolveCharName(cpair.first);
-        info.name = resolved ? resolved : cpair.first;
-        info.canRead   = cpair.second->canRead();
-        info.canWrite  = cpair.second->canWrite() || cpair.second->canWriteNoResponse();
-        info.canNotify = cpair.second->canNotify();
-        info.properties = 0;
-        if (info.canRead)   info.properties |= 0x02;
-        if (info.canWrite)  info.properties |= 0x08;
-        if (info.canNotify) info.properties |= 0x10;
-        if (info.canRead) {
-          info.value = "(press OK to read)";  // deferred: avoids blocking loop on enumerate
-        } else {
-          info.value = "(not readable)";
+  // Build into a local container (BLE calls may block); swap under the lock.
+  std::vector<CharInfo> local;
+  if (pClient && connected && serviceIndex >= 0) {
+    auto* svcMap = pClient->getServices();
+    if (svcMap) {
+      int si = 0;
+      for (auto& spair : *svcMap) {
+        if (si == serviceIndex) {
+          auto* charMap = spair.second->getCharacteristics();
+          if (charMap) {
+            int ci = 0;
+            for (auto& cpair : *charMap) {
+              if (ci >= 30) break;
+              CharInfo info;
+              info.uuid = cpair.first;
+              const char* resolved = resolveCharName(cpair.first);
+              info.name = resolved ? resolved : cpair.first;
+              info.canRead   = cpair.second->canRead();
+              info.canWrite  = cpair.second->canWrite() || cpair.second->canWriteNoResponse();
+              info.canNotify = cpair.second->canNotify();
+              info.properties = 0;
+              if (info.canRead)   info.properties |= 0x02;
+              if (info.canWrite)  info.properties |= 0x08;
+              if (info.canNotify) info.properties |= 0x10;
+              if (info.canRead) {
+                info.value = "(press OK to read)";  // deferred: avoids blocking loop on enumerate
+              } else {
+                info.value = "(not readable)";
+              }
+              local.push_back(std::move(info));
+              ci++;
+            }
+          }
+          break;
         }
-        characteristics.push_back(std::move(info));
-        ci++;
+        si++;
       }
-      return;
     }
-    si++;
   }
+  RenderLock lock;
+  characteristics = std::move(local);
 }
 
 void BleScannerActivity::readCharacteristic(int charIndex) {
@@ -214,7 +221,7 @@ void BleScannerActivity::readCharacteristic(int charIndex) {
         if (ci == charIndex) {
           if (!cpair.second->canRead()) return;
           String val = cpair.second->readValue();  // blocking read for this one char only
-          CharInfo& info = characteristics[charIndex];
+          std::string newValue;
           if (val.length() > 0) {
             std::string hex = bytesToHex(
                 reinterpret_cast<const uint8_t*>(val.c_str()),
@@ -222,14 +229,20 @@ void BleScannerActivity::readCharacteristic(int charIndex) {
             std::string ascii = bytesToAsciiSafe(
                 reinterpret_cast<const uint8_t*>(val.c_str()),
                 static_cast<int>(val.length()));
-            info.value = hex;
+            newValue = hex;
             if (!ascii.empty()) {
-              info.value += " (";
-              info.value += ascii;
-              info.value += ")";
+              newValue += " (";
+              newValue += ascii;
+              newValue += ")";
             }
           } else {
-            info.value = "(empty)";
+            newValue = "(empty)";
+          }
+          {
+            RenderLock lock;  // characteristics[charIndex].value is read by render()
+            if (charIndex < static_cast<int>(characteristics.size())) {
+              characteristics[charIndex].value = std::move(newValue);
+            }
           }
           return;
         }
@@ -362,9 +375,14 @@ void BleScannerActivity::loop() {
       return;
     }
     if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+      {
+        RenderLock lock;  // state/services read by render(); clear before blocking disconnect
+        state = SCANNING_VIEW;
+        selectorIndex = selectedDevice >= 0 ? selectedDevice : 0;
+        services.clear();
+        characteristics.clear();
+      }
       disconnect();
-      state = SCANNING_VIEW;
-      selectorIndex = selectedDevice >= 0 ? selectedDevice : 0;
       startBleScan();
       requestUpdate();
     }
@@ -440,6 +458,7 @@ void BleScannerActivity::loop() {
     int count = results ? results->getCount() : 0;
 
     if (count > 0 || (millis() - lastScanTime > 4000)) {
+      RenderLock lock;  // devices is read by render()
       // Merge new results
       for (int i = 0; i < count; i++) {
         BLEAdvertisedDevice dev = results->getDevice(i);
@@ -465,6 +484,7 @@ void BleScannerActivity::loop() {
       // Sort by RSSI
       std::sort(devices.begin(), devices.end(),
                 [](const BleDevice& a, const BleDevice& b) { return a.rssi > b.rssi; });
+      lock.unlock();
 
       scan->clearResults();
       requestUpdate();

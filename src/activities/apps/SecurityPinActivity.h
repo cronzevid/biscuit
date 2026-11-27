@@ -27,7 +27,7 @@ class SecurityPinActivity final : public Activity {
   // Stored hashes
   uint8_t storedPinHash[32] = {};
   uint8_t storedDuressHash[32] = {};
-  uint8_t flags = 0;  // bit0=pin enabled, bit1=duress enabled, bit2=auto-wipe on 5 fails
+  uint8_t flags = 0;  // bit0=pin enabled, bit1=duress enabled, bit2=auto-wipe on 5 fails, bits4-7=PIN length
   int failCount = 0;
   static constexpr int MAX_FAILS = 5;
 

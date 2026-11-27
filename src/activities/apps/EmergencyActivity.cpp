@@ -30,6 +30,7 @@ constexpr unsigned long EmergencyActivity::INTERVALS[];
 
 void EmergencyActivity::loadMedicalInfo() {
   memset(&medInfo, 0, sizeof(medInfo));
+  Storage.recoverAtomic("/biscuit/medical.dat");
   auto file = Storage.open("/biscuit/medical.dat");
   if (file) {
     // MedicalInfo layout: name[32], bloodType[8], allergies[128],
@@ -41,8 +42,9 @@ void EmergencyActivity::loadMedicalInfo() {
       memcpy(medInfo.name, buf, 32);
       memcpy(medInfo.bloodType, buf + 32, 8);
       memcpy(medInfo.allergies, buf + 40, 128);
-      memcpy(medInfo.emergencyContact, buf + 296, 64);
-      memcpy(medInfo.emergencyPhone, buf + 360, 20);
+      // conditions ends at 32+8+128+128+128 = 424
+      memcpy(medInfo.emergencyContact, buf + 424, 64);
+      memcpy(medInfo.emergencyPhone, buf + 488, 20);
       medInfoLoaded = true;
     }
     file.close();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@ class BleKeyboardActivity final : public Activity {
  public:
   explicit BleKeyboardActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
       : Activity("BleKeyboard", renderer, mappedInput) {}
+  ~BleKeyboardActivity() override;
 
   void onEnter() override;
   void onExit() override;
@@ -79,4 +81,6 @@ class BleKeyboardActivity final : public Activity {
 
   // BLE server callbacks
   class ServerCallbacks;
+  // Owned once and reused across advertise sessions (was leaked per session).
+  std::unique_ptr<ServerCallbacks> serverCallbacks;
 };

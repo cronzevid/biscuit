@@ -24,16 +24,19 @@ class ProbeSnifferActivity final : public Activity {
  private:
   enum State { SNIFFING_VIEW, DETAIL };
 
+  // Plain data only: entries are touched inside a portENTER_CRITICAL section from the WiFi RX
+  // callback, where heap allocation is not allowed.
   struct ProbeEntry {
     uint8_t mac[6];
-    std::string ssid;
+    char ssid[33];
     int rssi;
     uint32_t count;
     unsigned long lastSeen;
   };
 
   State state = SNIFFING_VIEW;
-  std::vector<ProbeEntry> entries;
+  std::vector<ProbeEntry> entries;  // capacity MAX_ENTRIES, never reallocated while sniffing
+  std::vector<ProbeEntry> scratch;  // capacity MAX_ENTRIES, for copies taken under dataMux
   ButtonNavigator buttonNavigator;
   int selectorIndex = 0;
   int detailIndex = 0;

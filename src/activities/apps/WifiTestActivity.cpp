@@ -56,8 +56,11 @@ void WifiTestActivity::onExit() {
 }
 
 void WifiTestActivity::startScan() {
-  state = SCANNING;
-  aps.clear();
+  {
+    RenderLock lock;
+    state = SCANNING;
+    aps.clear();
+  }
   WiFi.scanDelete();
   WiFi.scanNetworks(true);
 }
@@ -66,6 +69,7 @@ void WifiTestActivity::processScanResults() {
   int16_t result = WiFi.scanComplete();
   if (result == WIFI_SCAN_RUNNING) return;
 
+  RenderLock lock;
   aps.clear();
   if (result > 0) {
     aps.reserve(result);
@@ -80,8 +84,9 @@ void WifiTestActivity::processScanResults() {
     }
     std::sort(aps.begin(), aps.end(), [](const AP& a, const AP& b) { return a.rssi > b.rssi; });
   }
-  WiFi.scanDelete();
   state = SELECT_TARGET;
+  lock.unlock();
+  WiFi.scanDelete();
   requestUpdate();
 }
 

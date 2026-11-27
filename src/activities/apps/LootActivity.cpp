@@ -316,7 +316,9 @@ void LootActivity::exportSummaryReport() {
 }
 
 void LootActivity::executeDetailAction() {
-    if (fileIndex < 0 || fileIndex >= fileCount) return;
+    // The credentials list indexes creds[] (credCount), not the file list.
+    const int itemCount = (listCategory == CREDENTIALS) ? credCount : fileCount;
+    if (fileIndex < 0 || fileIndex >= itemCount) return;
 
     if (detailAction == VIEW) {
         // Already displaying content — no further action needed

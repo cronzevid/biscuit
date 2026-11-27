@@ -50,6 +50,7 @@ void SecurityPinActivity::showMessage(const char* msg, unsigned long durationMs)
 // ---------------------------------------------------------------------------
 
 void SecurityPinActivity::loadConfig() {
+  Storage.recoverAtomic(PIN_PATH);
   auto file = Storage.open(PIN_PATH);
   if (!file) return;
 
@@ -66,16 +67,15 @@ void SecurityPinActivity::loadConfig() {
 
 void SecurityPinActivity::saveConfig() {
   Storage.mkdir("/biscuit");
-  auto file = Storage.open(PIN_PATH, O_WRITE | O_CREAT | O_TRUNC);
-  if (!file) return;
-
-  file.write(storedPinHash, 32);
-  file.write(storedDuressHash, 32);
-  file.write(&flags, 1);
-  file.close();
+  uint8_t buf[65];
+  memcpy(buf, storedPinHash, 32);
+  memcpy(buf + 32, storedDuressHash, 32);
+  buf[64] = flags;
+  Storage.writeFileAtomic(PIN_PATH, buf, sizeof(buf));
 }
 
 bool SecurityPinActivity::isPinEnabled() {
+  Storage.recoverAtomic(PIN_PATH);
   auto file = Storage.open(PIN_PATH);
   if (!file) return false;
 
@@ -106,7 +106,10 @@ void SecurityPinActivity::onEnter() {
     menuIndex = 0;
   } else {
     state = ENTER_PIN;
-    pinLength = 4;  // default; actual length is unknown until correct PIN entered
+    // Main PIN length is kept in flag bits 4-7; configs written before that have 0 there,
+    // in which case the user picks the length with PageForward.
+    const int storedLen = (flags >> 4) & 0x0F;
+    pinLength = (storedLen >= 4 && storedLen <= 6) ? storedLen : 4;
   }
 
   requestUpdate();
@@ -143,7 +146,20 @@ void SecurityPinActivity::loop() {
 // ---------------------------------------------------------------------------
 
 void SecurityPinActivity::handlePinEntry() {
-  // Back button intentionally blocked — user must authenticate
+  // This screen only guards the PIN settings (it is not a boot lock), so Back simply leaves.
+  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    finish();
+    return;
+  }
+
+  // PageForward: change PIN length (4, 5, or 6 digits). Without this a 5/6-digit PIN
+  // could be set but never entered.
+  if (mappedInput.wasReleased(MappedInputManager::Button::PageForward)) {
+    pinLength = (pinLength < 6) ? pinLength + 1 : 4;
+    clearPinBuffer();
+    requestUpdate();
+    return;
+  }
 
   // Left/Right: cycle active digit value 0-9
   if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
@@ -187,7 +203,12 @@ void SecurityPinActivity::handlePinEntry() {
     // Check main PIN
     if ((flags & 0x01) && checkPin(pinBuffer, storedPinHash)) {
       DURESS.deactivate();
-      finish();
+      // Authenticated: open the settings so the PIN can be changed or disabled.
+      clearPinBuffer();
+      failCount = 0;
+      state = SETTINGS_MENU;
+      menuIndex = 0;
+      requestUpdate();
       return;
     }
     // Check duress PIN
@@ -283,6 +304,7 @@ void SecurityPinActivity::handleSetPin() {
         if (state == SET_PIN) {
           memcpy(storedPinHash, hash, 32);
           flags |= 0x01;  // enable PIN
+          flags = static_cast<uint8_t>((flags & 0x0F) | (pinLength << 4));
         } else {
           // SET_DURESS_PIN
           memcpy(storedDuressHash, hash, 32);
@@ -345,9 +367,7 @@ void SecurityPinActivity::handleSettingsMenu() {
         requestUpdate();
         break;
       case 3:  // Disable PIN
-        flags &= ~0x01;
-        flags &= ~0x02;
-        flags &= ~0x04;
+        flags = 0;
         saveConfig();
         finish();
         break;
@@ -420,6 +440,10 @@ void SecurityPinActivity::renderPinEntry() const {
 
   renderPinBoxes(boxY, pinLength, pinPos, pinBuffer);
 
+  char lenHint[40];
+  snprintf(lenHint, sizeof(lenHint), "%d digits  [PgFwd: change]", pinLength);
+  renderer.drawCenteredText(SMALL_FONT_ID, boxY - 24, lenHint);
+
   // Show attempt count if any failures
   if (failCount > 0) {
     char buf[24];
@@ -432,7 +456,7 @@ void SecurityPinActivity::renderPinEntry() const {
     renderer.drawCenteredText(UI_10_FONT_ID, boxY + 56 + 44, msgBuf);
   }
 
-  const auto labels = mappedInput.mapLabels("", "Confirm", "<", ">");
+  const auto labels = mappedInput.mapLabels("Back", "Confirm", "<", ">");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   GUI.drawSideButtonHints(renderer, "Up", "Down");
 }

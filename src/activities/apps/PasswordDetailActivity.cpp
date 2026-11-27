@@ -27,6 +27,8 @@ void PasswordDetailActivity::loop() {
 
   if (state == CONFIRM_DELETE) {
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+      // render() reads the entry's strings on the render task; erase it under the lock.
+      RenderLock lock;
       PASSWORD_STORE.removeEntry(entryIndex);
       state = DELETED;
       requestUpdate();

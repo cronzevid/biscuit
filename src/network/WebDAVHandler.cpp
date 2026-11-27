@@ -19,13 +19,16 @@ const char* FIXED_DATE = "Thu, 01 Jan 2024 00:00:00 GMT";
 // ── RequestHandler interface ─────────────────────────────────────────────────
 
 bool WebDAVHandler::canHandle(WebServer& server, HTTPMethod method, const String& uri) {
-  (void)server;
   (void)uri;
   switch (method) {
-    case HTTP_OPTIONS:
-    case HTTP_PROPFIND:
     case HTTP_GET:
     case HTTP_HEAD:
+      // Only claim GET/HEAD for paths that exist on the card. Everything else falls through to
+      // the server's not-found handler, which in AP mode redirects captive-portal probes
+      // (/generate_204, /hotspot-detect.html, ...) to the UI instead of answering 404.
+      return Storage.exists(getRequestPath(server).c_str());
+    case HTTP_OPTIONS:
+    case HTTP_PROPFIND:
     case HTTP_PUT:
     case HTTP_DELETE:
     case HTTP_MKCOL:
@@ -94,16 +97,23 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
   } else if (raw.status == RAW_END) {
     if (_putFile) _putFile.close();
     if (_putOk) {
-      String tempPath = _putPath + ".davtmp";
-      if (_putExisted) Storage.remove(_putPath.c_str());
-      HalFile tmp = Storage.open(tempPath.c_str());
-      if (tmp) {
-        _putOk = tmp.rename(_putPath.c_str());
-        tmp.close();
-      } else {
-        _putOk = false;
+      // Swap in the new content without a window where both versions can be lost:
+      // original -> .davold, temp -> original, then drop .davold (restore it on failure).
+      const String tempPath = _putPath + ".davtmp";
+      const String oldPath = _putPath + ".davold";
+      bool movedOld = false;
+      if (_putExisted) {
+        Storage.remove(oldPath.c_str());
+        movedOld = Storage.rename(_putPath.c_str(), oldPath.c_str());
+        _putOk = movedOld;
       }
-      if (!_putOk) Storage.remove(tempPath.c_str());
+      if (_putOk) _putOk = Storage.rename(tempPath.c_str(), _putPath.c_str());
+      if (_putOk) {
+        if (movedOld) Storage.remove(oldPath.c_str());
+      } else {
+        if (movedOld) Storage.rename(oldPath.c_str(), _putPath.c_str());
+        Storage.remove(tempPath.c_str());
+      }
     }
     LOG_DBG("DAV", "PUT END: %u bytes, ok=%d", raw.totalSize, _putOk);
 
@@ -327,8 +337,16 @@ void WebDAVHandler::handleGet(WebServer& s) {
   s.setContentLength(file.size());
   s.send(200, contentType.c_str(), "");
 
+  // Stream in chunks and feed the task watchdog: a single client.write(file) of a large book
+  // over slow Wi-Fi can outlast the watchdog timeout.
   NetworkClient client = s.client();
-  client.write(file);
+  uint8_t buf[2048];
+  while (client.connected()) {
+    resetTaskWatchdogIfSubscribed();
+    const int n = file.read(buf, sizeof(buf));
+    if (n <= 0) break;
+    if (client.write(buf, static_cast<size_t>(n)) != static_cast<size_t>(n)) break;
+  }
   file.close();
 }
 
@@ -517,6 +535,34 @@ void WebDAVHandler::handleMove(WebServer& s) {
     return;
   }
 
+  // Moving a folder into itself would orphan the whole subtree (FAT lookups ignore case).
+  String srcPrefix = srcPath + "/";
+  String dstLower = dstPath;
+  srcPrefix.toLowerCase();
+  dstLower.toLowerCase();
+  if (dstLower.startsWith(srcPrefix)) {
+    s.send(403, "text/plain", "Cannot move a folder into itself");
+    return;
+  }
+
+  // Case-only rename (a.epub -> A.epub): on FAT the "existing destination" is the source
+  // itself, so the overwrite path below would delete it. Rename via a temporary name instead.
+  if (srcPath.equalsIgnoreCase(dstPath)) {
+    const String tmpPath = srcPath + ".davmv";
+    clearBookCache(srcPath.c_str());
+    bool ok = Storage.rename(srcPath.c_str(), tmpPath.c_str());
+    if (ok && !Storage.rename(tmpPath.c_str(), dstPath.c_str())) {
+      Storage.rename(tmpPath.c_str(), srcPath.c_str());  // put it back
+      ok = false;
+    }
+    if (ok) {
+      s.send(201);
+    } else {
+      s.send(500, "text/plain", "Move failed");
+    }
+    return;
+  }
+
   // Check destination parent exists
   int lastSlash = dstPath.lastIndexOf('/');
   if (lastSlash > 0) {
@@ -533,8 +579,10 @@ void WebDAVHandler::handleMove(WebServer& s) {
     return;
   }
 
-  if (dstExists) {
-    Storage.remove(dstPath.c_str());
+  if (dstExists && !Storage.remove(dstPath.c_str())) {
+    // e.g. the destination is a non-empty folder: leave both untouched.
+    s.send(409, "text/plain", "Cannot replace destination");
+    return;
   }
 
   HalFile file = Storage.open(srcPath.c_str());
@@ -578,6 +626,12 @@ void WebDAVHandler::handleCopy(WebServer& s) {
     return;
   }
 
+  // FAT names are case-insensitive: copying onto a case variant would delete the source.
+  if (srcPath.equalsIgnoreCase(dstPath)) {
+    s.send(403, "text/plain", "Source and destination are the same file");
+    return;
+  }
+
   if (!Storage.exists(srcPath.c_str())) {
     s.send(404, "text/plain", "Source not found");
     return;
@@ -613,8 +667,10 @@ void WebDAVHandler::handleCopy(WebServer& s) {
     return;
   }
 
-  if (dstExists) {
-    Storage.remove(dstPath.c_str());
+  if (dstExists && !Storage.remove(dstPath.c_str())) {
+    srcFile.close();
+    s.send(500, "text/plain", "Cannot replace destination");
+    return;
   }
 
   HalFile dstFile;
@@ -683,7 +739,8 @@ void WebDAVHandler::handleUnlock(WebServer& s) {
 
 String WebDAVHandler::getRequestPath(WebServer& s) const {
   String uri = s.uri();
-  String decoded = WebServer::urlDecode(uri);
+  // Percent-decode only: in a URI path "+" is a literal plus, not a space (form encoding).
+  String decoded = FsHelpers::decodeUriEscapes(uri.c_str()).c_str();
 
   // Normalize using FsHelpers
   std::string normalized = FsHelpers::normalisePath(decoded.c_str());
@@ -716,7 +773,7 @@ String WebDAVHandler::getDestinationPath(WebServer& s) const {
     }
   }
 
-  String decoded = WebServer::urlDecode(dest);
+  String decoded = FsHelpers::decodeUriEscapes(dest.c_str()).c_str();  // "+" stays "+"
   std::string normalized = FsHelpers::normalisePath(decoded.c_str());
   String result = normalized.c_str();
 

@@ -95,6 +95,7 @@ void BleProximityActivity::loop() {
 
     if (count > 0 || (millis() - lastScanTime > 4000)) {
       const unsigned long now = millis();
+      RenderLock lock;  // devices/selectorIndex are read by render()
 
       // Mark all existing devices as inactive before merging
       for (auto& d : devices) {
@@ -138,6 +139,7 @@ void BleProximityActivity::loop() {
       if (selectorIndex >= devCount && devCount > 0) {
         selectorIndex = devCount - 1;
       }
+      lock.unlock();
 
       scan->clearResults();
       requestUpdate();

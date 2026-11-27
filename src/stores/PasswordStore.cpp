@@ -25,10 +25,11 @@ bool PasswordStore::saveToFile() const {
 
   String json;
   serializeJson(doc, json);
-  return Storage.writeFile(PASSWORD_FILE, json);
+  return Storage.writeFileAtomic(PASSWORD_FILE, reinterpret_cast<const uint8_t*>(json.c_str()), json.length());
 }
 
 bool PasswordStore::loadFromFile() {
+  Storage.recoverAtomic(PASSWORD_FILE);
   if (!Storage.exists(PASSWORD_FILE)) {
     return false;
   }

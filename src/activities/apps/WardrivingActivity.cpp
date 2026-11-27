@@ -107,8 +107,11 @@ void WardrivingActivity::processScanResults() {
         net.firstSeen = millis();
         net.lastSeen = net.firstSeen;
 
-        if (logging) appendNetworkToCsv(net);
-        networks.push_back(std::move(net));
+        if (logging) appendNetworkToCsv(net);  // blocking file I/O, done before locking
+        {
+          RenderLock lock;  // networks is read by render()
+          networks.push_back(std::move(net));
+        }
         newThisScan++;
       }
     }
@@ -174,8 +177,11 @@ void WardrivingActivity::loop() {
     if (logging) {
       stopLogging();
     } else {
-      networks.clear();
-      selectorIndex = 0;
+      {
+        RenderLock lock;
+        networks.clear();
+        selectorIndex = 0;
+      }
       startLogging();
     }
     requestUpdate();

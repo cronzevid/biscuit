@@ -21,10 +21,18 @@ constexpr size_t NAME_BUFFER_SIZE = 500;
 }  // namespace
 
 void FileBrowserActivity::loadFiles() {
-  files.clear();
+  // Build the listing off to the side and swap it in under the render lock: render() runs on
+  // another task and indexes files[selectorIndex].
+  std::vector<std::string> loaded;
+  const auto publish = [this, &loaded] {
+    RenderLock lock;
+    files = std::move(loaded);
+    if (selectorIndex >= files.size()) selectorIndex = files.empty() ? 0 : files.size() - 1;
+  };
 
   auto root = Storage.open(basepath.c_str());
   if (!root || !root.isDirectory()) {
+    publish();
     return;
   }
 
@@ -33,6 +41,7 @@ void FileBrowserActivity::loadFiles() {
   if (!fileNameBuffer) {
     LOG_ERR("FileBrowser", "fileNameBuffer not allocated");
     root.close();
+    publish();
     return;
   }
 
@@ -44,23 +53,24 @@ void FileBrowserActivity::loadFiles() {
     }
 
     if (file.isDirectory()) {
-      files.emplace_back(std::string(fileNameBuffer.get()) + "/");
+      loaded.emplace_back(std::string(fileNameBuffer.get()) + "/");
     } else {
       std::string_view filename{fileNameBuffer.get()};
       if (mode == Mode::PickFirmware) {
         // Firmware picker: only show .bin files.
         if (FsHelpers::checkFileExtension(filename, ".bin")) {
-          files.emplace_back(filename);
+          loaded.emplace_back(filename);
         }
       } else if (FsHelpers::hasEpubExtension(filename) || FsHelpers::hasXtcExtension(filename) ||
                  FsHelpers::hasTxtExtension(filename) || FsHelpers::hasMarkdownExtension(filename) ||
                  FsHelpers::hasBmpExtension(filename)) {
-        files.emplace_back(filename);
+        loaded.emplace_back(filename);
       }
     }
   }
   root.close();
-  FsHelpers::sortFileList(files);
+  FsHelpers::sortFileList(loaded);
+  publish();
 }
 
 void FileBrowserActivity::onEnter() {
@@ -191,7 +201,10 @@ void FileBrowserActivity::loop() {
   // In firmware-pick mode we keep navigation simple: short Back = up dir / cancel.
   if (mode == Mode::Books && mappedInput.isPressed(MappedInputManager::Button::Back) &&
       mappedInput.getHeldTime() >= GO_HOME_MS && basepath != "/" && !lockLongPressBack) {
-    basepath = "/";
+    {
+      RenderLock lock;
+      basepath = "/";
+    }
     loadFiles();
     selectorIndex = 0;
     requestUpdate();
@@ -270,15 +283,20 @@ void FileBrowserActivity::loop() {
       return;
     } else {
       // --- SHORT PRESS ACTION: OPEN/NAVIGATE ---
-      if (basepath.back() != '/') basepath += "/";
+      std::string dirPath = basepath;
+      if (dirPath.back() != '/') dirPath += "/";
 
       if (isDirectory) {
-        basepath += entry.substr(0, entry.length() - 1);
+        const std::string newPath = dirPath + entry.substr(0, entry.length() - 1);
+        {
+          RenderLock lock;
+          basepath = newPath;
+          selectorIndex = 0;
+        }
         loadFiles();
-        selectorIndex = 0;
         requestUpdate();
       } else {
-        onSelectBook(basepath + entry);
+        onSelectBook(dirPath + entry);
       }
     }
     return;
@@ -303,8 +321,11 @@ void FileBrowserActivity::loop() {
       if (basepath != "/") {
         const std::string oldPath = basepath;
 
-        basepath.replace(basepath.find_last_of('/'), std::string::npos, "");
-        if (basepath.empty()) basepath = "/";
+        {
+          RenderLock lock;
+          basepath.replace(basepath.find_last_of('/'), std::string::npos, "");
+          if (basepath.empty()) basepath = "/";
+        }
         loadFiles();
 
         const auto pos = oldPath.find_last_of('/');

@@ -103,8 +103,18 @@ bool BreadcrumbTrailActivity::loadFromDisk(const char* path) {
   if (f.read(reinterpret_cast<uint8_t*>(&count), sizeof(count)) != sizeof(count)) { f.close(); return false; }
   if (count == 0 || count > MAX_CRUMBS) { f.close(); return false; }
   trail.resize(count);
-  f.read(reinterpret_cast<uint8_t*>(trail.data()), sizeof(Crumb) * count);
+  const int expected = static_cast<int>(sizeof(Crumb) * count);
+  const bool ok = f.read(reinterpret_cast<uint8_t*>(trail.data()), expected) == expected;
   f.close();
+  if (!ok) {
+    trail.clear();
+    return false;
+  }
+  // apCount indexes aps[5]; clamp values coming from the card.
+  for (auto& c : trail) {
+    if (c.apCount < 0) c.apCount = 0;
+    if (c.apCount > 5) c.apCount = 5;
+  }
   return true;
 }
 

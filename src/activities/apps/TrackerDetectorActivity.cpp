@@ -75,6 +75,7 @@ void TrackerDetectorActivity::processScanResults() {
   BLEScanResults* results = scan->getResults();
   if (!results) return;
 
+  RenderLock lock;  // devices/scanCycleCount are read by render()
   for (int i = 0; i < results->getCount(); i++) {
     BLEAdvertisedDevice dev = results->getDevice(i);
     std::string mac = dev.getAddress().toString().c_str();
@@ -104,11 +105,13 @@ void TrackerDetectorActivity::processScanResults() {
     }
   }
 
-  scan->clearResults();
   scanCycleCount++;
+  lock.unlock();
+  scan->clearResults();
 }
 
 void TrackerDetectorActivity::checkForFollowers() {
+  RenderLock lock;  // alertCount/devices.flagged/state are read by render()
   alertCount = 0;
   for (auto& dev : devices) {
     unsigned long duration = dev.lastSeen - dev.firstSeen;
@@ -124,10 +127,13 @@ void TrackerDetectorActivity::checkForFollowers() {
 
 void TrackerDetectorActivity::pruneStale() {
   const unsigned long now = millis();
+  RenderLock lock;  // devices/selectorIndex are read by render()
   devices.erase(
       std::remove_if(devices.begin(), devices.end(),
                      [now](const TrackedDevice& d) { return (now - d.lastSeen) > STALE_TIMEOUT_MS; }),
       devices.end());
+  const int devCount = static_cast<int>(devices.size());
+  if (selectorIndex >= devCount) selectorIndex = devCount > 0 ? devCount - 1 : 0;
 }
 
 TrackerDetectorActivity::TrackerType TrackerDetectorActivity::identifyTracker(

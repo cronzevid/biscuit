@@ -63,6 +63,9 @@ class BleKeyboardActivity::ServerCallbacks : public BLEServerCallbacks {
   }
 };
 
+// Out-of-line so unique_ptr<ServerCallbacks> sees the complete type here.
+BleKeyboardActivity::~BleKeyboardActivity() = default;
+
 void BleKeyboardActivity::onEnter() {
   Activity::onEnter();
   RADIO.ensureBle();
@@ -162,7 +165,8 @@ void BleKeyboardActivity::loadScriptContent(const std::string& path) {
 
 void BleKeyboardActivity::startAdvertising() {
   pServer = BLEDevice::createServer();
-  pServer->setCallbacks(new ServerCallbacks(*this));
+  if (!serverCallbacks) serverCallbacks = std::make_unique<ServerCallbacks>(*this);
+  pServer->setCallbacks(serverCallbacks.get());
 
   pHid = new BLEHIDDevice(pServer);
   pHid->manufacturer()->setValue("biscuit");

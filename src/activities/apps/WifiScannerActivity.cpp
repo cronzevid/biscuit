@@ -58,9 +58,12 @@ void WifiScannerActivity::onExit() {
 // ---- Scan helpers -----------------------------------------------------------
 
 void WifiScannerActivity::startScan() {
-  state = SCANNING;
-  networks.clear();
-  selectorIndex = 0;
+  {
+    RenderLock lock;
+    state = SCANNING;
+    networks.clear();
+    selectorIndex = 0;
+  }
   WiFi.scanDelete();
   WiFi.scanNetworks(true);  // async
 }
@@ -69,6 +72,7 @@ void WifiScannerActivity::processScanResults() {
   int16_t result = WiFi.scanComplete();
   if (result == WIFI_SCAN_RUNNING) return;
 
+  RenderLock lock;
   networks.clear();
   if (result > 0) {
     networks.reserve(result);
@@ -90,8 +94,9 @@ void WifiScannerActivity::processScanResults() {
     }
     sortNetworks();
   }
-  WiFi.scanDelete();
   state = LIST;
+  lock.unlock();
+  WiFi.scanDelete();
   requestUpdate();
 }
 
@@ -173,6 +178,7 @@ void WifiScannerActivity::doMeasurement() {
     return;
   }
 
+  RenderLock lock;
   currentRssi = found;
   sampleCount++;
   rssiSum += found;
@@ -189,6 +195,7 @@ void WifiScannerActivity::doMeasurement() {
   rssiHistory[rssiHistoryIndex] = found;
   rssiHistoryIndex = (rssiHistoryIndex + 1) % RSSI_HISTORY_SIZE;
   if (rssiHistoryCount < RSSI_HISTORY_SIZE) rssiHistoryCount++;
+  lock.unlock();
 
   requestUpdate();
 }
@@ -351,6 +358,7 @@ void WifiScannerActivity::loop() {
       if (viewMode == LIST_VIEW) {
         // Switch to signal view for the currently selected AP
         if (!networks.empty()) {
+          RenderLock lock;
           targetIndex = selectorIndex;
           currentRssi = -100;
           minRssi = 0;
@@ -366,6 +374,7 @@ void WifiScannerActivity::loop() {
         }
       } else if (viewMode == SIGNAL_VIEW) {
         // Cycle to channel view
+        RenderLock lock;
         analyzeChannels();
         channelViewMode = VIEW_SPECTRUM;
         viewMode = CHANNEL_VIEW;
@@ -386,8 +395,11 @@ void WifiScannerActivity::loop() {
   // Left/Right toggle sort
   if (mappedInput.wasReleased(MappedInputManager::Button::Left) ||
       mappedInput.wasReleased(MappedInputManager::Button::Right)) {
-    sortBySignal = !sortBySignal;
-    sortNetworks();
+    {
+      RenderLock lock;
+      sortBySignal = !sortBySignal;
+      sortNetworks();
+    }
     requestUpdate();
   }
 

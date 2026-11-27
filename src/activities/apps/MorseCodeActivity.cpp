@@ -107,6 +107,7 @@ void MorseCodeActivity::loop() {
         state = MORSE_DECODE;
         decodedText.clear();
         currentMorseChar.clear();
+        ignoreNextConfirmRelease = true;
         requestUpdate();
       } else {
         state = REFERENCE;
@@ -133,7 +134,9 @@ void MorseCodeActivity::loop() {
     }
 
     // Confirm: short press = dot, long press = dash
-    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) && ignoreNextConfirmRelease) {
+      ignoreNextConfirmRelease = false;
+    } else if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
       unsigned long held = mappedInput.getHeldTime();
       if (held >= LONG_PRESS_MS) {
         currentMorseChar += '-';

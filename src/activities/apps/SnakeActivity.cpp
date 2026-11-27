@@ -36,12 +36,15 @@ void SnakeActivity::initGame() {
   offsetX = (screenW - gridW * CELL_SIZE) / 2;
   offsetY = topReserve;
 
-  snake.clear();
   int startX = gridW / 2;
   int startY = gridH / 2;
-  snake.push_back({startX, startY});
-  snake.push_back({startX - 1, startY});
-  snake.push_back({startX - 2, startY});
+  {
+    RenderLock lock;  // initGame() runs from onEnter()/loop(), never under the render lock
+    snake.clear();
+    snake.push_back({startX, startY});
+    snake.push_back({startX - 1, startY});
+    snake.push_back({startX - 2, startY});
+  }
 
   dirX = 1;
   dirY = 0;
@@ -86,21 +89,35 @@ void SnakeActivity::step() {
     return;
   }
 
-  // Self collision
-  if (isSnakeAt(newHead.x, newHead.y)) {
+  // Self collision. Unless the snake is eating, its tail moves away this step, so moving into
+  // the tail's current cell is legal.
+  const bool eating = newHead.x == food.x && newHead.y == food.y;
+  const size_t checkSegments = eating ? snake.size() : snake.size() - 1;
+  bool hitsBody = false;
+  for (size_t i = 0; i < checkSegments; i++) {
+    if (snake[i].x == newHead.x && snake[i].y == newHead.y) {
+      hitsBody = true;
+      break;
+    }
+  }
+  if (hitsBody) {
     state = GAME_OVER;
     requestUpdate();
     return;
   }
 
-  snake.insert(snake.begin(), newHead);
+  {
+    // render() iterates `snake` on the render task; insert() may reallocate it.
+    RenderLock lock;
+    snake.insert(snake.begin(), newHead);
 
-  // Check food
-  if (newHead.x == food.x && newHead.y == food.y) {
-    score += 10;
-    spawnFood();
-  } else {
-    snake.pop_back();
+    // Check food
+    if (eating) {
+      score += 10;
+      spawnFood();
+    } else {
+      snake.pop_back();
+    }
   }
 
   requestUpdate();

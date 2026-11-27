@@ -168,6 +168,7 @@ void NetworkMonitorActivity::stopMonitoring() {
 void NetworkMonitorActivity::startRogueScan() {
   state = ROGUE_SCANNING;
   if (rogueScanPhase == 0) {
+    RenderLock lock;  // allAps/ssidGroups are read by render()
     allAps.clear();
     ssidGroups.clear();
   }
@@ -182,6 +183,7 @@ void NetworkMonitorActivity::processRogueScanResults() {
   if (result == WIFI_SCAN_RUNNING) return;
 
   if (result > 0) {
+    RenderLock lock;  // allAps is read by render()
     for (int i = 0; i < result; i++) {
       ApRecord rec;
       rec.ssid = WiFi.SSID(i).c_str();
@@ -225,6 +227,7 @@ void NetworkMonitorActivity::processRogueScanResults() {
 }
 
 void NetworkMonitorActivity::analyzeGroups() {
+  RenderLock lock;  // ssidGroups/suspiciousCount are read by render()
   ssidGroups.clear();
   suspiciousCount = 0;
 
@@ -350,11 +353,14 @@ void NetworkMonitorActivity::loop() {
       if (mappedInput.getHeldTime() >= 500) {
         // Long press: switch back to frame detection mode
         WiFi.scanDelete();
-        allAps.clear();
-        ssidGroups.clear();
+        {
+          RenderLock lock;  // allAps/ssidGroups are read by render()
+          allAps.clear();
+          ssidGroups.clear();
+          suspiciousCount = 0;
+        }
         rogueScanPhase = 0;
         roguesScanCount = 0;
-        suspiciousCount = 0;
         monitorMode = FRAME_DETECTION;
         state = MONITORING;
         startMonitoring();

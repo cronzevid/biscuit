@@ -47,8 +47,15 @@ void TransitAlertActivity::loadStops() {
   if (f.read(reinterpret_cast<uint8_t*>(&count), sizeof(count)) != sizeof(count)) { f.close(); return; }
   if (count == 0 || count > 32) { f.close(); return; }
   stops.resize(count);
-  f.read(reinterpret_cast<uint8_t*>(stops.data()), sizeof(Stop) * count);
+  const int expected = static_cast<int>(sizeof(Stop) * count);
+  if (f.read(reinterpret_cast<uint8_t*>(stops.data()), expected) != expected) stops.clear();
   f.close();
+  // apCount indexes bssids[5]; clamp values coming from the card.
+  for (auto& s : stops) {
+    if (s.apCount < 0) s.apCount = 0;
+    if (s.apCount > 5) s.apCount = 5;
+    s.name[sizeof(s.name) - 1] = '\0';
+  }
 }
 
 void TransitAlertActivity::saveStops() {

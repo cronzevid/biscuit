@@ -11,6 +11,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/RadioManager.h"
+#include "util/TextWrap.h"
 
 // ---- helpers ----
 
@@ -248,8 +249,10 @@ void HttpClientActivity::render(RenderLock&&) {
     const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
     const int textWidth = pageWidth - 2 * metrics.contentSidePadding;
 
-    // Word-wrap response body; 0 = no line limit
-    auto lines = renderer.wrappedText(UI_10_FONT_ID, responseBody.c_str(), textWidth, 0);
+    // Word-wrap the whole response body (keeps newlines, no line limit).
+    const auto lines = TextWrap::wrap(responseBody, textWidth, [this](const std::string& s) {
+      return renderer.getTextWidth(UI_10_FONT_ID, s.c_str());
+    });
     totalLines = static_cast<int>(lines.size());
 
     const int visibleLines = (lineHeight > 0) ? (contentHeight / lineHeight) : 1;

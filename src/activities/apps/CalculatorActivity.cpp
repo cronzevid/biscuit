@@ -175,10 +175,14 @@ void CalculatorActivity::inputDecimal() {
 
 void CalculatorActivity::inputOperation(char op) {
   if (pendingOp != '\0' && !newInput) {
-    // Chain: evaluate previous operation
-    double result = executeOp(accumulator, currentValue, pendingOp);
+    // Chain: evaluate previous operation and show the intermediate result
+    const double result = executeOp(accumulator, currentValue, pendingOp);
     accumulator = result;
+    currentValue = result;
     updateDisplayStr();
+  } else if (pendingOp != '\0' && newInput) {
+    // Operator pressed again before a new operand: just replace the operator
+    // (5 + 3 x - 1 = must give 7, not 2).
   } else {
     accumulator = currentValue;
   }
@@ -269,10 +273,13 @@ void CalculatorActivity::updateDisplayStr() {
       currentValue <=  9999999999999.0) {
     snprintf(displayStr, sizeof(displayStr), "%lld", static_cast<long long>(intPart));
   } else {
-    snprintf(displayStr, sizeof(displayStr), "%.10g", currentValue);
+    // Reduce precision until it fits the 15-character display; cutting the string instead
+    // would mangle exponents ("-1.234567891e-100" -> "...e-1").
+    for (int precision = 10; precision >= 1; precision--) {
+      snprintf(displayStr, sizeof(displayStr), "%.*g", precision, currentValue);
+      if (strlen(displayStr) <= 15) break;
+    }
   }
-  // Safety truncate
-  displayStr[15] = '\0';
   hasDecimal    = (strchr(displayStr, '.') != nullptr);
   decimalPlaces = 0;
   if (hasDecimal) {

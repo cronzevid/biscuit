@@ -59,6 +59,7 @@ void MeshChatActivity::initEspNow() {
 
   if (esp_now_init() != ESP_OK) {
     LOG_ERR("MESH", "ESP-NOW init failed");
+    RADIO.shutdown();  // release the radio acquired by ensureWifi() above
     return;
   }
 

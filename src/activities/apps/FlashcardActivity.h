@@ -28,6 +28,7 @@ class FlashcardActivity final : public Activity {
 
   std::vector<std::string> deckFiles;
   std::vector<Card> cards;
+  static constexpr size_t MAX_CARDS = 150;  // ~40 KB of heap
   int deckIndex = 0;
   int cardIndex = 0;
 

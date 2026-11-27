@@ -57,6 +57,36 @@ bool HalStorage::writeFile(const char* path, const String& content) {
   HAL_STORAGE_WRAPPED_CALL(writeFile, path, content);
 }
 
+bool HalStorage::writeFileAtomic(const char* path, const uint8_t* data, const size_t len) {
+  StorageLock lock;
+  const std::string tmp = std::string(path) + ".tmp";
+  {
+    FsFile f = SDCard.open(tmp.c_str(), O_WRITE | O_CREAT | O_TRUNC);
+    if (!f) return false;
+    const size_t written = len > 0 ? f.write(data, len) : 0;
+    const bool ok = written == len && f.sync();
+    f.close();
+    if (!ok) {
+      SDCard.remove(tmp.c_str());
+      return false;
+    }
+  }
+  // FAT rename does not replace an existing target.
+  if (SDCard.exists(path) && !SDCard.remove(path)) {
+    SDCard.remove(tmp.c_str());
+    return false;
+  }
+  return SDCard.rename(tmp.c_str(), path);
+}
+
+void HalStorage::recoverAtomic(const char* path) {
+  StorageLock lock;
+  const std::string tmp = std::string(path) + ".tmp";
+  if (!SDCard.exists(path) && SDCard.exists(tmp.c_str())) {
+    SDCard.rename(tmp.c_str(), path);
+  }
+}
+
 bool HalStorage::ensureDirectoryExists(const char* path) { HAL_STORAGE_WRAPPED_CALL(ensureDirectoryExists, path); }
 
 class HalFile::Impl {

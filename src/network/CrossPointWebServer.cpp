@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 
 #include "CrossPointSettings.h"
 #include "FontInstaller.h"
@@ -77,6 +78,21 @@ bool isProtectedItemName(const String& name) {
     if (name.equals(item)) {
       return true;
     }
+  }
+  return false;
+}
+
+// True if any segment of `path` is hidden/protected (".", "..", dotfiles such as /.crosspoint
+// holding Wi-Fi/OPDS/password stores, or HIDDEN_ITEMS). Checking only the last component let
+// e.g. /download?path=/.crosspoint/wifi.json or /books/../.crosspoint/... through.
+bool isProtectedWebPath(const String& path) {
+  const int len = static_cast<int>(path.length());
+  int start = 0;
+  while (start < len) {
+    int end = path.indexOf('/', start);
+    if (end < 0) end = len;
+    if (end > start && isProtectedItemName(path.substring(start, end))) return true;
+    start = end + 1;
   }
   return false;
 }
@@ -537,6 +553,10 @@ void CrossPointWebServer::handleFileListData() const {
       currentPath = currentPath.substring(0, currentPath.length() - 1);
     }
   }
+  if (isProtectedWebPath(currentPath)) {
+    server->send(403, "text/plain", "Cannot access system files");
+    return;
+  }
 
   server->setContentLength(CONTENT_LENGTH_UNKNOWN);
   server->send(200, "application/json", "");
@@ -589,7 +609,7 @@ void CrossPointWebServer::handleDownload() const {
   }
 
   const String itemName = itemPath.substring(itemPath.lastIndexOf('/') + 1);
-  if (itemName.startsWith(".")) {
+  if (itemName.startsWith(".") || isProtectedWebPath(itemPath)) {
     server->send(403, "text/plain", "Cannot access system files");
     return;
   }
@@ -731,6 +751,11 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
     if (!filePath.endsWith("/")) filePath += "/";
     filePath += state.fileName;
 
+    if (isProtectedWebPath(filePath)) {
+      state.error = "Cannot write to system folders";
+      return;
+    }
+
     // Check if file already exists - SD operations can be slow
     resetTaskWatchdogIfSubscribed();
     if (Storage.exists(filePath.c_str())) {
@@ -770,6 +795,11 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
           if (!flushUploadBuffer(state)) {
             state.error = "Failed to write to SD card - disk may be full";
             state.file.close();
+            // Don't leave a truncated file behind (a retry would hit "File already exists").
+            String filePath = state.path;
+            if (!filePath.endsWith("/")) filePath += "/";
+            filePath += state.fileName;
+            Storage.remove(filePath.c_str());
             return;
           }
         }
@@ -793,6 +823,12 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
         state.error = "Failed to write final data to SD card";
       }
       state.file.close();
+      if (!state.error.isEmpty()) {
+        String filePath = state.path;
+        if (!filePath.endsWith("/")) filePath += "/";
+        filePath += state.fileName;
+        Storage.remove(filePath.c_str());
+      }
 
       if (state.error.isEmpty()) {
         state.success = true;
@@ -867,6 +903,15 @@ void CrossPointWebServer::handleCreateFolder() const {
   if (!folderPath.endsWith("/")) folderPath += "/";
   folderPath += folderName;
 
+  if (folderName.indexOf('/') >= 0 || folderName.indexOf('\\') >= 0) {
+    server->send(400, "text/plain", "Invalid folder name");
+    return;
+  }
+  if (isProtectedWebPath(folderPath)) {
+    server->send(403, "text/plain", "Cannot create system folders");
+    return;
+  }
+
   LOG_DBG("WEB", "Creating folder: %s", folderPath.c_str());
 
   // Check if already exists
@@ -897,6 +942,10 @@ void CrossPointWebServer::handleRename() const {
 
   if (itemPath.isEmpty() || itemPath == "/") {
     server->send(400, "text/plain", "Invalid path");
+    return;
+  }
+  if (isProtectedWebPath(itemPath)) {
+    server->send(403, "text/plain", "Cannot rename protected item");
     return;
   }
   if (newName.isEmpty()) {
@@ -986,8 +1035,12 @@ void CrossPointWebServer::handleMove() const {
   }
 
   const String itemName = itemPath.substring(itemPath.lastIndexOf('/') + 1);
-  if (isProtectedItemName(itemName)) {
+  if (isProtectedItemName(itemName) || isProtectedWebPath(itemPath)) {
     server->send(403, "text/plain", "Cannot move protected item");
+    return;
+  }
+  if (isProtectedWebPath(destPath)) {
+    server->send(403, "text/plain", "Cannot move into protected folder");
     return;
   }
   if (destPath != "/") {
@@ -1119,8 +1172,8 @@ void CrossPointWebServer::handleDelete() const {
     // Security check: prevent deletion of protected items
     const String itemName = itemPath.substring(itemPath.lastIndexOf('/') + 1);
 
-    // Hidden/system files are protected
-    if (itemName.startsWith(".")) {
+    // Hidden/system files are protected (any path segment, not just the last one)
+    if (itemName.startsWith(".") || isProtectedWebPath(itemPath)) {
       failedItems += itemPath + " (hidden/system file); ";
       allSuccess = false;
       continue;
@@ -1249,10 +1302,19 @@ void CrossPointWebServer::handleGetSettings() const {
       }
       case SettingType::STRING: {
         doc["type"] = "string";
+        std::string value;
         if (s.stringGetter) {
-          doc["value"] = s.stringGetter();
+          value = s.stringGetter();
         } else if (s.stringMaxLen > 0) {
-          doc["value"] = reinterpret_cast<const char*>(&SETTINGS) + s.stringOffset;
+          value = reinterpret_cast<const char*>(&SETTINGS) + s.stringOffset;
+        }
+        // Never send secrets back (same policy as Wi-Fi/OPDS: report hasPassword only).
+        if (strstr(s.key, "assword") != nullptr) {
+          doc["value"] = "";
+          doc["hasPassword"] = !value.empty();
+          doc["secret"] = true;
+        } else {
+          doc["value"] = value;
         }
         break;
       }
@@ -1694,6 +1756,11 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
           String filePath = wsUploadPath;
           if (!filePath.endsWith("/")) filePath += "/";
           filePath += wsUploadFileName;
+
+          if (isProtectedWebPath(filePath)) {
+            wsServer->sendTXT(num, "ERROR:Cannot write to system folders");
+            return;
+          }
 
           resetTaskWatchdogIfSubscribed();
           if (Storage.exists(filePath.c_str())) {

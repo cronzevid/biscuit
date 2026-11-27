@@ -31,7 +31,10 @@ class SdEncryptionActivity final : public Activity {
   static constexpr const char* BISCUIT_DIR    = "/biscuit";
   static constexpr const char* VERIFY_PATH    = "/biscuit/.encrypt_verify";
   // Magic header written before IV+ciphertext
-  static constexpr const char* MAGIC          = "BENC";
+  // "BENC" (v1) files were written without a padding block when the plaintext was
+  // block-aligned; "BEN2" files always carry correct PKCS#7 padding.
+  static constexpr const char* MAGIC          = "BEN2";
+  static constexpr const char* MAGIC_V1       = "BENC";
   static constexpr int         MAGIC_LEN      = 4;
   static constexpr int         IV_LEN         = 16;
   static constexpr int         KEY_LEN        = 32;

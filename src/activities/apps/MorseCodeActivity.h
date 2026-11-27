@@ -20,6 +20,8 @@ class MorseCodeActivity final : public Activity {
 
   State state = MODE_SELECT;
   int modeIndex = 0;
+  // Decode mode is entered on the Confirm press; its release must not count as a dot.
+  bool ignoreNextConfirmRelease = false;
   ButtonNavigator buttonNavigator;
 
   // Encode

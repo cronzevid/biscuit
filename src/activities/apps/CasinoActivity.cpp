@@ -949,7 +949,8 @@ void CasinoActivity::slotsEvaluate() {
   int bestSymbolIdx = -1;
   for (int s = 0; s < machine.numSymbols; s++) {
     uint8_t sid = machine.symbols.ids[s];
-    if (machine.wildSymbolIdx != 0xFF && sid == machine.wildSymbolIdx) continue;
+    // wildSymbolIdx is an index into symbols (like reels[]), not a symbol id.
+    if (machine.wildSymbolIdx != 0xFF && s == machine.wildSymbolIdx) continue;
     int count = 0;
     for (int r = 0; r < 3; r++) {
       if (machine.symbols.ids[reels[r]] == sid || isWild(r)) count++;
@@ -1068,7 +1069,9 @@ void CasinoActivity::slotsRenderPlay() {
       // Draw a thicker border by drawing one extra rect
       renderer.drawRect(startX + i * (reelW + gap) - 2, reelY - 2, reelW + 4, reelH + 4);
     }
-    drawSlotReel(startX + i * (reelW + gap), reelY, reels[i], held, blur, animFrame);
+    // reels[] holds indices into the machine's symbol list; draw the symbol they map to
+    // (the same one the payout logic scores).
+    drawSlotReel(startX + i * (reelW + gap), reelY, machine.symbols.ids[reels[i]], held, blur, animFrame);
   }
 
   int infoY = reelY + reelH + 18;
@@ -1148,7 +1151,7 @@ void CasinoActivity::slotsRenderPayouts() {
     int8_t pay = machine.symbols.payouts[s];
     char lineBuf[48];
     const char* sname = (sid < 12) ? SYMBOL_DISPLAY_NAMES[sid] : "?";
-    if (machine.wildSymbolIdx != 0xFF && sid == machine.wildSymbolIdx) {
+    if (machine.wildSymbolIdx != 0xFF && s == machine.wildSymbolIdx) {
       snprintf(lineBuf, sizeof(lineBuf), "%-8s  3x = %dx  (WILD)", sname, (int)pay);
     } else {
       snprintf(lineBuf, sizeof(lineBuf), "%-8s  3x = %dx", sname, (int)pay);

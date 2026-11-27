@@ -17,6 +17,11 @@ void HabitTrackerActivity::load() {
     file.read(reinterpret_cast<uint8_t*>(&data), sizeof(data));
     file.close();
   }
+  // habitCount indexes habits[MAX_HABITS]; never trust it from the card.
+  if (data.habitCount < 0 || data.habitCount > MAX_HABITS) {
+    memset(&data, 0, sizeof(data));
+  }
+  for (int i = 0; i < MAX_HABITS; i++) data.habits[i].name[sizeof(data.habits[i].name) - 1] = '\0';
 }
 
 void HabitTrackerActivity::save() {

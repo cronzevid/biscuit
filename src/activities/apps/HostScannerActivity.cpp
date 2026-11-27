@@ -43,7 +43,10 @@ void HostScannerActivity::onExit() {
 
 void HostScannerActivity::startHostScan() {
   state = SCANNING_HOSTS;
-  hosts.clear();
+  {
+    RenderLock lock;  // hosts is read by render()
+    hosts.clear();
+  }
   scanProgress = 0;
 
   uint32_t localIp = WiFi.localIP();
@@ -78,7 +81,10 @@ void HostScannerActivity::scanNextHost() {
     client.stop();
     Host host;
     host.ip = targetIp;
-    hosts.push_back(host);
+    {
+      RenderLock lock;  // hosts is read by render()
+      hosts.push_back(host);
+    }
     requestUpdate();
   }
 
@@ -88,7 +94,10 @@ void HostScannerActivity::scanNextHost() {
 void HostScannerActivity::startPortScan(int hostIndex) {
   selectedHost = hostIndex;
   portScanProgress = 0;
-  hosts[hostIndex].openPorts.clear();
+  {
+    RenderLock lock;  // hosts[].openPorts is read by render()
+    hosts[hostIndex].openPorts.clear();
+  }
   state = PORT_SCANNING;
 }
 
@@ -108,6 +117,7 @@ void HostScannerActivity::scanNextPort() {
 
   if (client.connect(addr, port)) {
     client.stop();
+    RenderLock lock;  // hosts[].openPorts is read by render()
     hosts[selectedHost].openPorts.push_back(port);
   }
 

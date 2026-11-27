@@ -6,34 +6,22 @@
 #include <time.h>
 
 #include <cstring>
+#include <vector>
 
 #include "MappedInputManager.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/TotpCore.h"
 
 // ---- Base32 decode ----
 int TotpActivity::base32Decode(const char* input, uint8_t* output, int outLen) {
-  static const char B32[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  int bits = 0, val = 0, idx = 0;
-  for (int i = 0; input[i] && idx < outLen; i++) {
-    char c = input[i];
-    if (c >= 'a' && c <= 'z') c -= 32;
-    const char* p = strchr(B32, c);
-    if (!p) continue;
-    val = (val << 5) | (int)(p - B32);
-    bits += 5;
-    if (bits >= 8) {
-      output[idx++] = (uint8_t)(val >> (bits - 8));
-      bits -= 8;
-    }
-  }
-  return idx;
+  return TotpCore::base32Decode(input, output, outLen);
 }
 
 uint32_t TotpActivity::generateTotp(const uint8_t* key, int keyLen, uint64_t counter, int digits) {
   uint8_t msg[8];
-  for (int i = 7; i >= 0; i--) { msg[i] = counter & 0xFF; counter >>= 8; }
+  TotpCore::counterBytes(counter, msg);
   uint8_t hmac[20];
   mbedtls_md_context_t ctx;
   mbedtls_md_init(&ctx);
@@ -42,12 +30,7 @@ uint32_t TotpActivity::generateTotp(const uint8_t* key, int keyLen, uint64_t cou
   mbedtls_md_hmac_update(&ctx, msg, 8);
   mbedtls_md_hmac_finish(&ctx, hmac);
   mbedtls_md_free(&ctx);
-  int offset = hmac[19] & 0x0F;
-  uint32_t code = ((uint32_t)(hmac[offset] & 0x7F) << 24) | ((uint32_t)hmac[offset+1] << 16) |
-                  ((uint32_t)hmac[offset+2] << 8) | hmac[offset+3];
-  uint32_t mod = 1;
-  for (int i = 0; i < digits; i++) mod *= 10;
-  return code % mod;
+  return TotpCore::truncate(hmac, digits);
 }
 
 uint32_t TotpActivity::currentCode() const {
@@ -66,21 +49,30 @@ uint32_t TotpActivity::currentCode() const {
 // ---- Storage ----
 void TotpActivity::loadAccounts() {
   accountCount = 0;
+  Storage.recoverAtomic(SAVE_PATH);
   auto file = Storage.open(SAVE_PATH);
   if (!file) return;
   file.read(reinterpret_cast<uint8_t*>(&accountCount), sizeof(accountCount));
   if (accountCount < 0 || accountCount > MAX_ACCOUNTS) { accountCount = 0; file.close(); return; }
-  file.read(reinterpret_cast<uint8_t*>(accounts), sizeof(Account) * accountCount);
+  const int expected = static_cast<int>(sizeof(Account) * accountCount);
+  if (file.read(reinterpret_cast<uint8_t*>(accounts), expected) != expected) accountCount = 0;
   file.close();
+  for (int i = 0; i < accountCount; i++) {
+    accounts[i].name[sizeof(accounts[i].name) - 1] = '\0';
+    accounts[i].secret[sizeof(accounts[i].secret) - 1] = '\0';
+    TotpCore::sanitizeParams(accounts[i].digits, accounts[i].period);
+  }
 }
 
 void TotpActivity::saveAccounts() {
   Storage.mkdir("/biscuit");
-  auto file = Storage.open(SAVE_PATH, O_WRITE | O_CREAT | O_TRUNC);
-  if (!file) return;
-  file.write(reinterpret_cast<const uint8_t*>(&accountCount), sizeof(accountCount));
-  file.write(reinterpret_cast<const uint8_t*>(accounts), sizeof(Account) * accountCount);
-  file.close();
+  // One buffer + atomic swap: a power loss mid-save must not wipe every account.
+  std::vector<uint8_t> buf(sizeof(accountCount) + sizeof(Account) * accountCount);
+  memcpy(buf.data(), &accountCount, sizeof(accountCount));
+  memcpy(buf.data() + sizeof(accountCount), accounts, sizeof(Account) * accountCount);
+  Storage.writeFileAtomic(SAVE_PATH, buf.data(), buf.size());
+  volatile uint8_t* wipe = buf.data();
+  for (size_t i = 0; i < buf.size(); i++) wipe[i] = 0;
 }
 
 // ---- Lifecycle ----
@@ -197,9 +189,19 @@ void TotpActivity::renderCode() const {
 
   renderer.drawCenteredText(UI_10_FONT_ID, top, accounts[selectedIndex].name);
 
+  if (!TotpCore::clockLooksValid(time(nullptr))) {
+    // Same guard as QR TOTP: without a synced clock every code would be wrong.
+    renderer.drawCenteredText(UI_12_FONT_ID, top + 50, "Clock not set", true, EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_10_FONT_ID, top + 80, "Connect to WiFi to sync time.");
+    const auto hints = mappedInput.mapLabels("Back", "", "", "");
+    GUI.drawButtonHints(renderer, hints.btn1, hints.btn2, hints.btn3, hints.btn4);
+    return;
+  }
+
   uint32_t code = currentCode();
   char codeBuf[16];
-  snprintf(codeBuf, sizeof(codeBuf), "%06lu", (unsigned long)code);
+  snprintf(codeBuf, sizeof(codeBuf), "%0*lu", static_cast<int>(accounts[selectedIndex].digits),
+           (unsigned long)code);
   renderer.drawCenteredText(UI_12_FONT_ID, top + 50, codeBuf, true, EpdFontFamily::BOLD);
 
   // Progress bar (30-second countdown)

@@ -27,6 +27,12 @@ class HalStorage {
   // Write a string to `path` on the SD card. Overwrites existing file.
   // Returns true on success.
   bool writeFile(const char* path, const String& content);
+  // Crash-safe replace of `path`: writes `<path>.tmp`, syncs it, then swaps it in, so a power
+  // loss never leaves a truncated file. Returns true on success.
+  bool writeFileAtomic(const char* path, const uint8_t* data, size_t len);
+  // Finishes a swap interrupted between removing `path` and renaming `<path>.tmp`.
+  // Call before reading a file written with writeFileAtomic.
+  void recoverAtomic(const char* path);
   // Ensure a directory exists, creating it if necessary. Returns true on success.
   bool ensureDirectoryExists(const char* path);
 

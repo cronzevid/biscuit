@@ -10,32 +10,19 @@
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/TotpCore.h"
 #include "util/ButtonNavigator.h"
 #include "util/QrUtils.h"
 
 // ---- TOTP helpers (same logic as TotpActivity, self-contained) ----
 
 int QrTotpActivity::base32Decode(const char* input, uint8_t* output, int outLen) {
-  static const char B32[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  int bits = 0, val = 0, idx = 0;
-  for (int i = 0; input[i] && idx < outLen; i++) {
-    char c = input[i];
-    if (c >= 'a' && c <= 'z') c -= 32;
-    const char* p = strchr(B32, c);
-    if (!p) continue;
-    val = (val << 5) | (int)(p - B32);
-    bits += 5;
-    if (bits >= 8) {
-      output[idx++] = (uint8_t)(val >> (bits - 8));
-      bits -= 8;
-    }
-  }
-  return idx;
+  return TotpCore::base32Decode(input, output, outLen);
 }
 
 uint32_t QrTotpActivity::generateTotp(const uint8_t* key, int keyLen, uint64_t counter, int digits) {
   uint8_t msg[8];
-  for (int i = 7; i >= 0; i--) { msg[i] = counter & 0xFF; counter >>= 8; }
+  TotpCore::counterBytes(counter, msg);
   uint8_t hmac[20];
   mbedtls_md_context_t ctx;
   mbedtls_md_init(&ctx);
@@ -44,12 +31,7 @@ uint32_t QrTotpActivity::generateTotp(const uint8_t* key, int keyLen, uint64_t c
   mbedtls_md_hmac_update(&ctx, msg, 8);
   mbedtls_md_hmac_finish(&ctx, hmac);
   mbedtls_md_free(&ctx);
-  int offset = hmac[19] & 0x0F;
-  uint32_t code = ((uint32_t)(hmac[offset] & 0x7F) << 24) | ((uint32_t)hmac[offset + 1] << 16) |
-                  ((uint32_t)hmac[offset + 2] << 8) | hmac[offset + 3];
-  uint32_t mod = 1;
-  for (int i = 0; i < digits; i++) mod *= 10;
-  return code % mod;
+  return TotpCore::truncate(hmac, digits);
 }
 
 uint32_t QrTotpActivity::currentCode() const {
@@ -70,12 +52,19 @@ uint32_t QrTotpActivity::currentCode() const {
 
 void QrTotpActivity::loadAccounts() {
   accountCount = 0;
+  Storage.recoverAtomic(SAVE_PATH);
   auto file = Storage.open(SAVE_PATH);
   if (!file) return;
   file.read(reinterpret_cast<uint8_t*>(&accountCount), sizeof(accountCount));
   if (accountCount < 0 || accountCount > MAX_ACCOUNTS) { accountCount = 0; file.close(); return; }
-  file.read(reinterpret_cast<uint8_t*>(accounts), sizeof(Account) * accountCount);
+  const int expected = static_cast<int>(sizeof(Account) * accountCount);
+  if (file.read(reinterpret_cast<uint8_t*>(accounts), expected) != expected) accountCount = 0;
   file.close();
+  for (int i = 0; i < accountCount; i++) {
+    accounts[i].name[sizeof(accounts[i].name) - 1] = '\0';
+    accounts[i].secret[sizeof(accounts[i].secret) - 1] = '\0';
+    TotpCore::sanitizeParams(accounts[i].digits, accounts[i].period);
+  }
 }
 
 // ---- Lifecycle ----

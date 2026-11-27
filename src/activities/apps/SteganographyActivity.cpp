@@ -9,6 +9,7 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/TextWrap.h"
 
 // ---------------------------------------------------------------------------
 // Lifecycle
@@ -454,7 +455,9 @@ void SteganographyActivity::render(RenderLock&&) {
                                 "No hidden message found");
     } else {
       if (linesCacheDirty) {
-        cachedLines = renderer.wrappedText(UI_10_FONT_ID, messageBuffer, maxWidth, 0);
+        cachedLines = TextWrap::wrap(messageBuffer, maxWidth, [this](const std::string& s) {
+          return renderer.getTextWidth(UI_10_FONT_ID, s.c_str());
+        });
         linesCacheDirty = false;
       }
       totalLines = static_cast<int>(cachedLines.size());

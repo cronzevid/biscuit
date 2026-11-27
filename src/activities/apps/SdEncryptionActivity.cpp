@@ -13,6 +13,7 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/Pkcs7.h"
 
 // ---------------------------------------------------------------------------
 // Crypto helpers
@@ -156,8 +157,8 @@ bool SdEncryptionActivity::encryptFile(const char* path, const uint8_t key[32]) 
   if (fileSize > MAX_FILE_BYTES) { src.close(); return false; }
 
   // Allocate on heap — files are small (< 32 KB)
-  uint32_t padded = ((fileSize + 15) / 16) * 16;
-  if (padded == 0) padded = 16;  // at least one full block for PKCS7
+  // PKCS7 always adds 1..16 bytes (a full block when fileSize is block-aligned).
+  const uint32_t padded = Pkcs7::paddedSize(fileSize);
 
   uint8_t* plain = static_cast<uint8_t*>(malloc(padded));
   if (!plain) { src.close(); return false; }
@@ -171,9 +172,7 @@ bool SdEncryptionActivity::encryptFile(const char* path, const uint8_t key[32]) 
     return false;
   }
 
-  // PKCS7 padding
-  uint8_t padVal = static_cast<uint8_t>(padded - fileSize);
-  for (uint32_t i = fileSize; i < padded; i++) plain[i] = padVal;
+  Pkcs7::pad(plain, fileSize);
 
   // --- Generate IV ---
   uint8_t iv[IV_LEN];
@@ -265,7 +264,7 @@ bool SdEncryptionActivity::decryptFile(const char* path, const uint8_t key[32]) 
   }
 
   uint32_t cipherLen = fileSize - MAGIC_LEN - IV_LEN;
-  if (cipherLen > MAX_FILE_BYTES || (cipherLen % 16) != 0) {
+  if (cipherLen > Pkcs7::paddedSize(MAX_FILE_BYTES) || (cipherLen % 16) != 0) {
     src.close();
     return false;
   }
@@ -282,7 +281,8 @@ bool SdEncryptionActivity::decryptFile(const char* path, const uint8_t key[32]) 
   }
 
   // Verify magic
-  if (memcmp(raw, MAGIC, MAGIC_LEN) != 0) {
+  const bool legacyV1 = memcmp(raw, MAGIC_V1, MAGIC_LEN) == 0;
+  if (!legacyV1 && memcmp(raw, MAGIC, MAGIC_LEN) != 0) {
     memset(raw, 0, fileSize);
     free(raw);
     return false;
@@ -324,20 +324,19 @@ bool SdEncryptionActivity::decryptFile(const char* path, const uint8_t key[32]) 
   free(raw);
 
   // Validate and strip PKCS7 padding
-  uint8_t padVal2 = plain[cipherLen - 1];
-  if (padVal2 == 0 || padVal2 > 16) {
+  const int32_t unpadded = Pkcs7::unpaddedSize(plain, cipherLen);
+  uint32_t plainLen;
+  if (unpadded >= 0) {
+    plainLen = static_cast<uint32_t>(unpadded);
+  } else if (legacyV1) {
+    // v1 wrote block-aligned plaintext without a padding block: keep every byte.
+    // (The key was already checked against the verify token before decrypting.)
+    plainLen = cipherLen;
+  } else {
     memset(plain, 0, cipherLen);
     free(plain);
     return false;
   }
-  for (uint8_t i = 1; i <= padVal2; i++) {
-    if (plain[cipherLen - i] != padVal2) {
-      memset(plain, 0, cipherLen);
-      free(plain);
-      return false;
-    }
-  }
-  uint32_t plainLen = cipherLen - padVal2;
 
   // Derive original filename: strip ".benc" suffix
   size_t pathLen = strlen(path);

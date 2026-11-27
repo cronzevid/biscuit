@@ -7,6 +7,7 @@
 #include <esp_wifi.h>
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 
 #include "MappedInputManager.h"
@@ -52,7 +53,7 @@ void ProbeSnifferActivity::onProbeRequest(const uint8_t* srcMac, const char* ssi
 
   // Search for an existing entry matching both MAC and SSID
   for (auto& entry : entries) {
-    if (memcmp(entry.mac, srcMac, 6) == 0 && entry.ssid == ssid) {
+    if (memcmp(entry.mac, srcMac, 6) == 0 && strcmp(entry.ssid, ssid) == 0) {
       entry.count++;
       entry.rssi = rssi;
       entry.lastSeen = millis();
@@ -62,14 +63,14 @@ void ProbeSnifferActivity::onProbeRequest(const uint8_t* srcMac, const char* ssi
   }
 
   // New entry
-  if (static_cast<int>(entries.size()) < MAX_ENTRIES) {
-    ProbeEntry e;
+  if (entries.size() < entries.capacity() && static_cast<int>(entries.size()) < MAX_ENTRIES) {
+    ProbeEntry e{};
     memcpy(e.mac, srcMac, 6);
-    e.ssid = ssid;
+    strncpy(e.ssid, ssid, sizeof(e.ssid) - 1);
     e.rssi = rssi;
     e.count = 1;
     e.lastSeen = millis();
-    entries.push_back(std::move(e));
+    entries.push_back(e);
   }
 
   portEXIT_CRITICAL(&dataMux);
@@ -81,6 +82,8 @@ void ProbeSnifferActivity::onEnter() {
   state = SNIFFING_VIEW;
   entries.clear();
   entries.reserve(MAX_ENTRIES);
+  scratch.clear();
+  scratch.reserve(MAX_ENTRIES);
   selectorIndex = 0;
   detailIndex = 0;
   sniffing = false;
@@ -150,13 +153,12 @@ void ProbeSnifferActivity::loop() {
   // Periodic display refresh: sort by lastSeen descending
   if (now - lastUpdateTime >= UPDATE_INTERVAL_MS) {
     lastUpdateTime = now;
+    // Copy/sort through the pre-reserved scratch buffer: assign() into existing capacity never
+    // allocates, and `entries` keeps its MAX_ENTRIES capacity for the RX callback.
+    // Sort in place under the lock so probes arriving meanwhile are not lost (<= 100 PODs).
     portENTER_CRITICAL(&dataMux);
-    auto sortCopy = entries;
-    portEXIT_CRITICAL(&dataMux);
-    std::sort(sortCopy.begin(), sortCopy.end(),
+    std::sort(entries.begin(), entries.end(),
               [](const ProbeEntry& a, const ProbeEntry& b) { return a.lastSeen > b.lastSeen; });
-    portENTER_CRITICAL(&dataMux);
-    entries = std::move(sortCopy);
     portEXIT_CRITICAL(&dataMux);
     requestUpdate();
   }
@@ -222,7 +224,7 @@ void ProbeSnifferActivity::render(RenderLock&&) {
       renderer.drawText(SMALL_FONT_ID, leftPad, y, "SSID", true, EpdFontFamily::BOLD);
       y += 22;
       renderer.drawText(UI_10_FONT_ID, leftPad, y,
-                        entry.ssid.empty() ? "(broadcast)" : entry.ssid.c_str());
+                        entry.ssid[0] == '\0' ? "(broadcast)" : entry.ssid);
       y += lineH;
 
       renderer.drawText(SMALL_FONT_ID, leftPad, y, tr(STR_RSSI), true, EpdFontFamily::BOLD);
@@ -275,10 +277,11 @@ void ProbeSnifferActivity::render(RenderLock&&) {
     GUI.drawList(
         renderer, Rect{0, contentTop, pageWidth, contentHeight}, entryCount, selectorIndex,
         [this](int i) -> std::string {
+          char ssid[33];
           portENTER_CRITICAL(&dataMux);
-          const std::string ssid = entries[i].ssid;
+          memcpy(ssid, entries[i].ssid, sizeof(ssid));
           portEXIT_CRITICAL(&dataMux);
-          return ssid.empty() ? "(broadcast)" : ssid;
+          return ssid[0] ? std::string(ssid) : std::string("(broadcast)");
         },
         [this](int i) -> std::string {
           portENTER_CRITICAL(&dataMux);
@@ -310,8 +313,9 @@ void ProbeSnifferActivity::saveToCsv() {
   String csv = "MAC,SSID,RSSI,Count\n";
 
   portENTER_CRITICAL(&dataMux);
-  auto entriesCopy = entries;
+  scratch.assign(entries.begin(), entries.end());  // fits the reserved capacity: no allocation
   portEXIT_CRITICAL(&dataMux);
+  const auto& entriesCopy = scratch;
 
   const size_t count = entriesCopy.size();
   for (size_t i = 0; i < count; i++) {
@@ -319,7 +323,7 @@ void ProbeSnifferActivity::saveToCsv() {
     snprintf(line, sizeof(line), "%02X:%02X:%02X:%02X:%02X:%02X,%s,%d,%lu\n",
              entriesCopy[i].mac[0], entriesCopy[i].mac[1], entriesCopy[i].mac[2],
              entriesCopy[i].mac[3], entriesCopy[i].mac[4], entriesCopy[i].mac[5],
-             entriesCopy[i].ssid.c_str(), entriesCopy[i].rssi,
+             entriesCopy[i].ssid, entriesCopy[i].rssi,
              static_cast<unsigned long>(entriesCopy[i].count));
     csv += line;
   }

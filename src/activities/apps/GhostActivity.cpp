@@ -28,9 +28,19 @@ void GhostActivity::loadConfig() {
     config = GhostConfig{};
     HalFile file;
     if (Storage.openFileForRead(kModule, kConfigPath, file)) {
-        file.read(reinterpret_cast<uint8_t*>(&config), sizeof(GhostConfig));
+        uint8_t raw[sizeof(GhostConfig)];
+        const int n = file.read(raw, sizeof(raw));
         file.close();
+        if (n == static_cast<int>(sizeof(raw))) memcpy(&config, raw, sizeof(raw));
     }
+    // A corrupt/foreign file must not arm the dead-man switch with a 0-minute timeout (it would
+    // wipe the card on the first tick) or load out-of-range bools.
+    const uint16_t m = config.deadManMinutes;
+    if (m != 5 && m != 15 && m != 30 && m != 60) config.deadManMinutes = 30;
+    config.deadManEnabled = reinterpret_cast<const uint8_t&>(config.deadManEnabled) == 1;
+    config.macRotateEnabled = reinterpret_cast<const uint8_t&>(config.macRotateEnabled) == 1;
+    config.probeSuppress = reinterpret_cast<const uint8_t&>(config.probeSuppress) == 1;
+    if (config.macRotateIntervalMs < 10000) config.macRotateIntervalMs = 60000;
 }
 
 void GhostActivity::saveConfig() {

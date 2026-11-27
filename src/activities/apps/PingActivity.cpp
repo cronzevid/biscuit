@@ -45,9 +45,12 @@ void PingActivity::doPing() {
     PingResult pr;
     pr.success = false;
     pr.rttMs = 0;
-    results.push_back(pr);
-    if (static_cast<int>(results.size()) > MAX_DISPLAY_RESULTS) {
-      results.erase(results.begin());
+    {
+      RenderLock lock;  // results is read by render()
+      results.push_back(pr);
+      if (static_cast<int>(results.size()) > MAX_DISPLAY_RESULTS) {
+        results.erase(results.begin());
+      }
     }
     totalSent++;
     return;
@@ -63,9 +66,12 @@ void PingActivity::doPing() {
   pr.success = ok;
   pr.rttMs = ok ? rtt : 0;
 
-  results.push_back(pr);
-  if (static_cast<int>(results.size()) > MAX_DISPLAY_RESULTS) {
-    results.erase(results.begin());
+  {
+    RenderLock lock;  // results is read by render()
+    results.push_back(pr);
+    if (static_cast<int>(results.size()) > MAX_DISPLAY_RESULTS) {
+      results.erase(results.begin());
+    }
   }
 
   totalSent++;

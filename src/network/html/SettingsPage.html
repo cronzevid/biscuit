@@ -362,9 +362,12 @@
     }
 
     if (setting.type === 'string') {
-      const inputType = setting.name.toLowerCase().includes('password') ? 'password' : 'text';
+      const isSecret = setting.secret || setting.name.toLowerCase().includes('password');
+      const inputType = isSecret ? 'password' : 'text';
       const val = setting.value || '';
-      return '<input type="' + inputType + '" id="' + id + '" value="' + escapeHtml(val) + '"' +
+      // Secrets are never sent by the device; leaving the field empty keeps the stored value.
+      const placeholder = setting.secret && setting.hasPassword ? ' placeholder="(unchanged)"' : '';
+      return '<input type="' + inputType + '" id="' + id + '" value="' + escapeHtml(val) + '"' + placeholder +
         ' oninput="handleSettingChanged(\'' + setting.key + '\')">';
     }
 

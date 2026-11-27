@@ -40,9 +40,12 @@ void ApClonerActivity::onExit() {
 // ---------------------------------------------------------------------------
 
 void ApClonerActivity::startScan() {
-  state = SCANNING;
-  aps.clear();
-  selectorIndex = 0;
+  {
+    RenderLock lock;
+    state = SCANNING;
+    aps.clear();
+    selectorIndex = 0;
+  }
   WiFi.scanDelete();
   WiFi.scanNetworks(true);  // async
 }
@@ -51,6 +54,7 @@ void ApClonerActivity::processScanResults() {
   int16_t result = WiFi.scanComplete();
   if (result == WIFI_SCAN_RUNNING) return;
 
+  RenderLock lock;
   aps.clear();
   if (result > 0) {
     aps.reserve(static_cast<size_t>(result));
@@ -65,8 +69,9 @@ void ApClonerActivity::processScanResults() {
     }
     std::sort(aps.begin(), aps.end(), [](const AP& a, const AP& b) { return a.rssi > b.rssi; });
   }
-  WiFi.scanDelete();
   state = SELECT_AP;
+  lock.unlock();
+  WiFi.scanDelete();
   requestUpdate();
 }
 
