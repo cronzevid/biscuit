@@ -14,8 +14,9 @@ class BLEServer;
 
 class BleKeyboardActivity final : public Activity {
  public:
-  explicit BleKeyboardActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-      : Activity("BleKeyboard", renderer, mappedInput) {}
+  // Constructor and destructor are out-of-line so other translation units (which only see the
+  // forward-declared ServerCallbacks) don't instantiate the unique_ptr member's destructor.
+  explicit BleKeyboardActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
   ~BleKeyboardActivity() override;
 
   void onEnter() override;

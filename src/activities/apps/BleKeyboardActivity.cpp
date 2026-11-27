@@ -64,6 +64,8 @@ class BleKeyboardActivity::ServerCallbacks : public BLEServerCallbacks {
 };
 
 // Out-of-line so unique_ptr<ServerCallbacks> sees the complete type here.
+BleKeyboardActivity::BleKeyboardActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
+    : Activity("BleKeyboard", renderer, mappedInput) {}
 BleKeyboardActivity::~BleKeyboardActivity() = default;
 
 void BleKeyboardActivity::onEnter() {
