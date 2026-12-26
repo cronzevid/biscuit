@@ -52,6 +52,8 @@
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
 #include "WifiCredentialStore.h"
+#include "activities/apps/SecurityPinActivity.h"
+#include "util/AutomationService.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
 #include "activities/settings/SdFirmwareUpdateActivity.h"
@@ -974,6 +976,12 @@ void setup() {
     activityManager.goToReader(path, allowFastInitialReaderRefresh);
   }
 
+  // biscuit PIN lock on cold boot and wake from sleep. Silent reboots (heap defrag after Wi-Fi)
+  // can only be started from an already unlocked device.
+  if (!recoveryFirmwareMode && resume != BootResume::Silent && SecurityPinActivity::isPinEnabled()) {
+    activityManager.requireUnlock(true);
+  }
+
   if (resume == BootResume::Silent) {
     // Wait for the first paint before dispatching input. A boot-time
     // confirm edge could otherwise open the most recent book before Home is visible.
@@ -1321,6 +1329,8 @@ void loop() {
   if (gpio.wasUsbStateChanged() && !activityManager.isReaderActivity()) {
     activityManager.requestUpdate();
   }
+
+  automation::tick();
 
   const unsigned long activityStartTime = millis();
   activityManager.loop();

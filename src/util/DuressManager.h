@@ -1,29 +1,20 @@
 #pragma once
-#include <cstring>
-#include <string>
 
-class DuressManager {
- public:
-  static DuressManager& getInstance() {
-    static DuressManager instance;
-    return instance;
-  }
+// Duress mode: the duress PIN hides the real biscuit data instead of redirecting every path.
+// The real /biscuit tree (and the password store) moves to a hidden vault; a decoy tree takes
+// its place. The main PIN at the boot lock moves everything back. Both are directory renames,
+// so they are instant and survive power loss (active() is simply "the vault exists").
+namespace duress {
 
-  void activate() { duressActive = true; }
-  void deactivate() { duressActive = false; }
-  bool isActive() const { return duressActive; }
+constexpr const char* DATA_DIR = "/biscuit";
+constexpr const char* VAULT_DIR = "/.biscuit_vault";  // dot name: hidden from file browsers and the web UI
+constexpr const char* DECOY_DIR = "/biscuit_safe";    // decoy contents kept between duress sessions
 
-  // If duress active, redirect /biscuit/ paths to /biscuit_safe/
-  std::string resolvePath(const char* path) const {
-    if (duressActive && strncmp(path, "/biscuit/", 9) == 0) {
-      return std::string("/biscuit_safe/") + (path + 9);
-    }
-    return path;
-  }
+bool active();
+void enter();
+void leave();
 
- private:
-  DuressManager() = default;
-  bool duressActive = false;
-};
+// Where the boot lock reads the PIN config: inside the vault while duress is active.
+const char* lockConfigPath();
 
-#define DURESS DuressManager::getInstance()
+}  // namespace duress

@@ -4,7 +4,8 @@
 
 struct CapturedPacket {
     uint8_t data[256];    // truncated frame — headers only
-    uint16_t len;
+    uint16_t len;         // bytes stored in data (snaplen 256)
+    uint16_t origLen;     // frame length on air, FCS excluded
     int8_t rssi;
     uint8_t channel;
     uint32_t timestampMs;

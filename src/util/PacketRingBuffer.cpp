@@ -12,9 +12,12 @@ bool IRAM_ATTR PacketRingBuffer::push(const wifi_promiscuous_pkt_t* pkt) {
     }
 
     CapturedPacket& slot = buf[writeIdx];
-    uint16_t copyLen = std::min((int)pkt->rx_ctrl.sig_len, 256);
+    // sig_len counts the 4-byte FCS, which LINKTYPE_IEEE802_11 (105) captures must not carry.
+    const uint16_t frameLen = pkt->rx_ctrl.sig_len > 4 ? pkt->rx_ctrl.sig_len - 4 : pkt->rx_ctrl.sig_len;
+    uint16_t copyLen = std::min((int)frameLen, 256);
     memcpy(slot.data, pkt->payload, copyLen);
     slot.len = copyLen;
+    slot.origLen = frameLen;
     slot.rssi = pkt->rx_ctrl.rssi;
     slot.channel = pkt->rx_ctrl.channel;
     slot.timestampMs = (uint32_t)millis();

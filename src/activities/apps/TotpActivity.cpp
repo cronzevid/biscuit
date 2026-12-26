@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "MappedInputManager.h"
+#include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -116,8 +117,17 @@ void TotpActivity::loop() {
                   [this](const ActivityResult& r2) {
                     state = ACCOUNT_LIST;
                     if (r2.isCancelled) return;
-                    if (accountCount >= MAX_ACCOUNTS) return;
                     const auto& sec = std::get<KeyboardResult>(r2.data).text;
+                    const char* problem = accountCount >= MAX_ACCOUNTS     ? "Account list full (16)"
+                                          : !TotpCore::isValidSecret(sec.c_str()) ? "Invalid secret"
+                                          : pendingName[0] == '\0'               ? "Name required"
+                                                                                 : nullptr;
+                    if (problem) {
+                      snprintf(msgBuf, sizeof(msgBuf), "%s", problem);
+                      msgUntilMs = millis() + 1500;
+                      requestUpdate();
+                      return;
+                    }
                     Account& acc = accounts[accountCount++];
                     memset(&acc, 0, sizeof(acc));
                     strncpy(acc.name, pendingName, sizeof(acc.name) - 1);
@@ -131,6 +141,25 @@ void TotpActivity::loop() {
         state = SHOW_CODE;
         requestUpdate();
       }
+    }
+    // Left on an account: delete it (after confirmation).
+    if (mappedInput.wasReleased(MappedInputManager::Button::Left) && selectedIndex < accountCount) {
+      const int index = selectedIndex;
+      startActivityForResult(
+          std::make_unique<ConfirmationActivity>(renderer, mappedInput, "Delete account?", accounts[index].name),
+          [this, index](const ActivityResult& r) {
+            if (r.isCancelled || index >= accountCount) return;
+            for (int i = index; i < accountCount - 1; i++) accounts[i] = accounts[i + 1];
+            accountCount--;
+            memset(&accounts[accountCount], 0, sizeof(Account));  // drop the secret from RAM
+            if (selectedIndex > accountCount) selectedIndex = accountCount;
+            saveAccounts();
+            requestUpdate();
+          });
+    }
+    if (msgUntilMs && millis() >= msgUntilMs) {
+      msgUntilMs = 0;
+      requestUpdate();
     }
     return;
   }
@@ -175,8 +204,11 @@ void TotpActivity::renderList() const {
       return "+ Add Account";
     });
 
-  const auto labels = mappedInput.mapLabels("Back", "Select", "^", "v");
+  if (msgUntilMs && millis() < msgUntilMs) GUI.drawPopup(renderer, msgBuf);
+
+  const auto labels = mappedInput.mapLabels("Back", "Select", selectedIndex < accountCount ? "Delete" : "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  GUI.drawSideButtonHints(renderer, "^", "v");
 }
 
 void TotpActivity::renderCode() const {

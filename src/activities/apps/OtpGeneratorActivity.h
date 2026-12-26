@@ -18,7 +18,11 @@ class OtpGeneratorActivity final : public Activity {
   static constexpr int COLS = 10;
   static constexpr int ROWS = 10;
 
-  uint8_t pageData[BYTES_PER_PAGE] = {};
+  // Pages of this session, so Prev shows the page again; never written anywhere.
+  static constexpr int HISTORY = 8;
+  uint8_t history[HISTORY][BYTES_PER_PAGE] = {};
+  int pageCount = 0;  // pages generated so far (newest = pageCount - 1)
+  uint8_t* pageData = history[0];
   int pageNumber = 0;
 
   void generatePage();

@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <vector>
 #include "activities/Activity.h"
+#include "util/AutomationService.h"
 #include "util/ButtonNavigator.h"
 
 class AutomationActivity final : public Activity {
@@ -17,17 +18,10 @@ class AutomationActivity final : public Activity {
   enum State { RULE_LIST, EDIT_TRIGGER, EDIT_VALUE, EDIT_ACTION, CONFIRM_DELETE };
   State state = RULE_LIST;
 
-  struct Rule {
-    enum TriggerType : uint8_t { WIFI_APPEAR, WIFI_DISAPPEAR, TIMER, NONE };
-    enum ActionType : uint8_t { LOG_EVENT, ENABLE_RF_SILENCE, SHOW_ALERT, NONE_ACT };
-    TriggerType trigger = NONE;
-    ActionType action = NONE_ACT;
-    char triggerValue[33] = {};  // SSID or "HH:MM" time
-    bool enabled = true;
-  };
+  using Rule = automation::Rule;  // shared with the rule runner (same file layout)
 
   std::vector<Rule> rules;
-  static constexpr int MAX_RULES = 10;
+  static constexpr int MAX_RULES = automation::MAX_RULES;
   int ruleIndex = 0;
   int editFieldIndex = 0;
   ButtonNavigator buttonNavigator;
@@ -35,7 +29,9 @@ class AutomationActivity final : public Activity {
   // Editing state
   Rule editRule = {};
 
-  static constexpr const char* RULES_PATH = "/biscuit/automation.dat";
+  static constexpr const char* RULES_PATH = automation::RULES_PATH;
+  char msgBuf[32] = {};
+  unsigned long msgUntilMs = 0;
 
   void loadRules();
   void saveRules();

@@ -41,6 +41,23 @@ inline int base32Decode(const char* input, uint8_t* output, const int outLen) {
   return idx;
 }
 
+// A secret the authenticator accepts: only base32 letters plus the separators base32Decode
+// skips (space, '-', '='), and at least 80 bits of key (16 base32 letters), the shortest
+// secret services hand out. Anything else would show a valid-looking but wrong code.
+inline bool isValidSecret(const char* input) {
+  int letters = 0;
+  for (int i = 0; input[i]; i++) {
+    char c = input[i];
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    if ((c >= 'A' && c <= 'Z') || (c >= '2' && c <= '7')) {
+      letters++;
+    } else if (c != ' ' && c != '-' && c != '=') {
+      return false;
+    }
+  }
+  return letters >= 16;
+}
+
 // RFC 4226 dynamic truncation of a 20-byte HMAC-SHA1 into a `digits`-digit code.
 inline uint32_t truncate(const uint8_t hmac[20], const int digits) {
   const int offset = hmac[19] & 0x0F;

@@ -3,6 +3,7 @@
 #include <I18n.h>
 
 #include "MappedInputManager.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include "PasswordDetailActivity.h"
 #include "PasswordGeneratorActivity.h"
 #include "components/UITheme.h"
@@ -15,12 +16,93 @@ int PasswordManagerActivity::getItemCount() const {
 
 void PasswordManagerActivity::onEnter() {
   Activity::onEnter();
-  PASSWORD_STORE.loadFromFile();
   selectorIndex = 0;
+  if (!PASSWORD_STORE.isUnlocked()) {
+    if (PASSWORD_STORE.hasStore()) {
+      promptUnlock();
+    } else {
+      promptCreate();
+    }
+  }
   requestUpdate();
 }
 
+void PasswordManagerActivity::onExit() {
+  PASSWORD_STORE.lock();  // key and plaintext leave RAM with the screen
+  Activity::onExit();
+}
+
+void PasswordManagerActivity::showMessage(const char* msg) {
+  snprintf(msgBuf, sizeof(msgBuf), "%s", msg);
+  msgUntilMs = millis() + 1500;
+  requestUpdate();
+}
+
+void PasswordManagerActivity::promptUnlock() {
+  startActivityForResult(
+      std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, "Master password", "", 64, InputType::Password),
+      [this](const ActivityResult& result) {
+        if (result.isCancelled) {
+          finish();
+          return;
+        }
+        if (PASSWORD_STORE.unlock(std::get<KeyboardResult>(result.data).text)) {
+          requestUpdate();
+          return;
+        }
+        showMessage("Wrong master password");
+        promptUnlock();
+      });
+}
+
+void PasswordManagerActivity::promptCreate() {
+  const char* title = "Set master password";
+  startActivityForResult(
+      std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, title, "", 64, InputType::Password),
+      [this](const ActivityResult& result) {
+        if (result.isCancelled) {
+          finish();
+          return;
+        }
+        const std::string first = std::get<KeyboardResult>(result.data).text;
+        if (first.size() < 4) {
+          showMessage("At least 4 characters");
+          promptCreate();
+          return;
+        }
+        startActivityForResult(
+            std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, "Repeat master password", "", 64,
+                                                    InputType::Password),
+            [this, first](const ActivityResult& again) {
+              if (again.isCancelled) {
+                finish();
+                return;
+              }
+              if (std::get<KeyboardResult>(again.data).text != first) {
+                showMessage("Passwords do not match");
+                promptCreate();
+                return;
+              }
+              if (!PASSWORD_STORE.create(first)) {
+                showMessage("Cannot write the store");
+                return;
+              }
+              requestUpdate();
+            });
+      });
+}
+
 void PasswordManagerActivity::loop() {
+  if (msgUntilMs && millis() >= msgUntilMs) {
+    msgUntilMs = 0;
+    requestUpdate();
+  }
+  // Until the store is unlocked only Back works (the password prompt is a child screen).
+  if (!PASSWORD_STORE.isUnlocked()) {
+    if (mappedInput.wasReleased(MappedInputManager::Button::Back)) finish();
+    return;
+  }
+
   const int itemCount = getItemCount();
 
   buttonNavigator.onNext([this, itemCount] {
@@ -93,6 +175,8 @@ void PasswordManagerActivity::render(RenderLock&&) {
         }
         return "";
       });
+
+  if (msgUntilMs && millis() < msgUntilMs) GUI.drawPopup(renderer, msgBuf);
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), "^", "v");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

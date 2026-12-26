@@ -112,6 +112,19 @@ TEST(SanitizeParams, KeepsValidValues) {
   EXPECT_EQ(period, 30);
 }
 
+TEST(IsValidSecret, AcceptsGroupedBase32) {
+  EXPECT_TRUE(TotpCore::isValidSecret("JBSWY3DPEHPK3PXP"));
+  EXPECT_TRUE(TotpCore::isValidSecret("jbsw y3dp-ehpk 3pxp=="));
+}
+
+TEST(IsValidSecret, RejectsTyposAndShortKeys) {
+  EXPECT_FALSE(TotpCore::isValidSecret(""));
+  EXPECT_FALSE(TotpCore::isValidSecret("JBSWY3DPEHPK3PX"));    // 15 letters
+  EXPECT_FALSE(TotpCore::isValidSecret("JBSWY3DPEHPK3PX0"));   // '0' is not base32
+  EXPECT_FALSE(TotpCore::isValidSecret("JBSWY3DPEHPK3PX1"));   // '1' is not base32
+  EXPECT_FALSE(TotpCore::isValidSecret("JBSWY3DP_EHPK3PXP"));  // stray symbol
+}
+
 TEST(ClockLooksValid, RejectsUnsetClock) {
   EXPECT_FALSE(TotpCore::clockLooksValid(0));
   EXPECT_FALSE(TotpCore::clockLooksValid(86400));

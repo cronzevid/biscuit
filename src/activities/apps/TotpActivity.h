@@ -35,6 +35,8 @@ class TotpActivity final : public Activity {
 
   // For ADD_ACCOUNT flow
   char pendingName[32] = {};
+  char msgBuf[32] = {};
+  unsigned long msgUntilMs = 0;
 
   void loadAccounts();
   void saveAccounts();

@@ -1,13 +1,15 @@
 #include "PasswordGeneratorActivity.h"
 
 #include <I18n.h>
-#include <esp_random.h>
+
+#include <cstring>
 
 #include "MappedInputManager.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "stores/PasswordStore.h"
+#include "util/TrueRandom.h"
 
 static const char CHARSET[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%&*";
 static constexpr size_t CHARSET_LEN = sizeof(CHARSET) - 1;
@@ -15,9 +17,19 @@ static constexpr size_t CHARSET_LEN = sizeof(CHARSET) - 1;
 void PasswordGeneratorActivity::generatePassword() {
   generatedPassword.clear();
   generatedPassword.reserve(passwordLength);
-  for (int i = 0; i < passwordLength; i++) {
-    generatedPassword += CHARSET[esp_random() % CHARSET_LEN];
+  // Rejection sampling: bytes >= the largest multiple of CHARSET_LEN would bias the low characters.
+  constexpr unsigned LIMIT = 256 - (256 % CHARSET_LEN);
+  uint8_t pool[32];
+  size_t used = sizeof(pool);
+  while (static_cast<int>(generatedPassword.size()) < passwordLength) {
+    if (used == sizeof(pool)) {
+      trueRandomFill(pool, sizeof(pool));
+      used = 0;
+    }
+    const uint8_t b = pool[used++];
+    if (b < LIMIT) generatedPassword += CHARSET[b % CHARSET_LEN];
   }
+  memset(pool, 0, sizeof(pool));
 }
 
 void PasswordGeneratorActivity::onEnter() {

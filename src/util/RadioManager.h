@@ -26,12 +26,17 @@ class RadioManager {
 
   RadioState getState() const;
 
+  // RF silence (Automation action): ensureWifi()/ensureBle() refuse until the next restart.
+  void setSilenced(bool on) { silenced = on; }
+  bool isSilenced() const { return silenced; }
+
   // Check if disclaimer has been acknowledged (stored in NVS)
   bool isDisclaimerAcknowledged() const;
   void setDisclaimerAcknowledged();
 
  private:
   RadioManager() = default;
+  bool silenced = false;
 
   void deinitWifi();
   void deinitBle();

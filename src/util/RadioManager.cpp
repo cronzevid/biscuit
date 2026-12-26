@@ -14,6 +14,10 @@ RadioManager::RadioState RadioManager::getState() const {
 }
 
 bool RadioManager::ensureWifi() {
+  if (silenced) {
+    LOG_INF("RADIO", "RF silence: WiFi refused");
+    return false;
+  }
   if (BLEDevice::getInitialized()) deinitBle();
   if (WiFi.getMode() & WIFI_MODE_STA) return true;  // AP-only (left by another app) switches to STA
 
@@ -26,6 +30,10 @@ bool RadioManager::ensureWifi() {
 }
 
 bool RadioManager::ensureBle() {
+  if (silenced) {
+    LOG_INF("RADIO", "RF silence: BLE refused");
+    return false;
+  }
   if (WiFi.getMode() != WIFI_MODE_NULL) deinitWifi();
   if (BLEDevice::getInitialized()) return true;
 

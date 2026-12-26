@@ -49,6 +49,7 @@ class ActivityManager {
   std::unique_ptr<Activity> pendingActivity;
   enum class PendingAction { None, Push, Pop, Replace, ReplaceForSleep };
   PendingAction pendingAction = PendingAction::None;
+  bool unlockRequired = false;
 
   // Task to render and display the activity
   TaskHandle_t renderTaskHandle = nullptr;
@@ -98,6 +99,13 @@ class ActivityManager {
   void goToBoot();
   void goToFullScreenMessage(std::string message, EpdFontFamily::Style style = EpdFontFamily::REGULAR);
   void goToCrashReport();
+  // biscuit PIN lock: while set, the lock screen is put back on top of whatever opens
+  // (home gesture, crash report, ...) until it clears the flag. Sleep is exempt.
+  void requireUnlock(bool required) { unlockRequired = required; }
+  bool isLocked() const { return unlockRequired; }
+  bool hasPendingAction() const { return pendingAction != PendingAction::None; }
+  GfxRenderer& getRenderer() const { return renderer; }
+  MappedInputManager& getMappedInput() const { return mappedInput; }
   void goHome(HomeMenuItem initialMenuItem = HomeMenuItem::NONE, bool cleanInitialRefresh = false);
 
   // This will move current activity to stack instead of deleting it

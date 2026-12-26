@@ -47,6 +47,7 @@ class WifiScannerActivity final : public Activity {
   std::vector<Network> networks;
   ButtonNavigator buttonNavigator;
   int selectorIndex = 0;
+  unsigned long savedUntilMs = 0;  // "Saved" popup after a CSV export
   int detailIndex = 0;
   bool sortBySignal = true;
 

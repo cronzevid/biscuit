@@ -25,6 +25,7 @@
 #include "home/FileBrowserActivity.h"
 #include "home/HomeActivity.h"
 #include "apps/AppsMenuActivity.h"
+#include "apps/SecurityPinActivity.h"
 #include "library/LibraryListActivity.h"
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
@@ -248,6 +249,12 @@ void ActivityManager::loop() {
       // onEnter may request another pending action, we will handle it in the next loop iteration
       continue;
     }
+  }
+
+  if (unlockRequired && currentActivity && pendingAction == PendingAction::None &&
+      currentActivity->name != "SecurityPin" && currentActivity->name != "Sleep") {
+    pushActivity(std::make_unique<SecurityPinActivity>(renderer, mappedInput, /*bootLock=*/true));
+    return;  // keep the pending repaint for the lock: the screen below must not be drawn first
   }
 
   if (requestedUpdate.exchange(false)) {

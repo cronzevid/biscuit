@@ -301,8 +301,15 @@ void WifiScannerActivity::loop() {
     }
 
     if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-      // Return to list view
-      viewMode = LIST_VIEW;
+      if (mappedInput.getHeldTime() >= 500) {
+        // Long press: on to the channel analyzer (the list branch below never sees this view)
+        RenderLock lock;
+        analyzeChannels();
+        channelViewMode = VIEW_SPECTRUM;
+        viewMode = CHANNEL_VIEW;
+      } else {
+        viewMode = LIST_VIEW;
+      }
       requestUpdate();
     }
 
@@ -392,9 +399,22 @@ void WifiScannerActivity::loop() {
     }
   }
 
-  // Left/Right toggle sort
-  if (mappedInput.wasReleased(MappedInputManager::Button::Left) ||
-      mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+  // Right: export the list to /biscuit/logs
+  if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+    if (!networks.empty()) {
+      saveToCsv();
+      savedUntilMs = millis() + 1500;
+      requestUpdate();
+    }
+    return;
+  }
+  if (savedUntilMs && millis() >= savedUntilMs) {
+    savedUntilMs = 0;
+    requestUpdate();
+  }
+
+  // Left: toggle sort
+  if (mappedInput.wasReleased(MappedInputManager::Button::Left)) {
     {
       RenderLock lock;
       sortBySignal = !sortBySignal;
@@ -502,7 +522,7 @@ void WifiScannerActivity::renderSignalView() {
     }
   }
 
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), "List View", "", "");
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), "List (hold: Ch)", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
@@ -815,7 +835,9 @@ void WifiScannerActivity::render(RenderLock&&) {
         });
   }
 
-  const auto labels = mappedInput.mapLabels(tr(STR_EXIT), tr(STR_SELECT), "Sort", "");
+  if (savedUntilMs && millis() < savedUntilMs) GUI.drawPopup(renderer, "Saved to /biscuit/logs");
+
+  const auto labels = mappedInput.mapLabels(tr(STR_EXIT), tr(STR_SELECT), "Sort", "Save CSV");
   GUI.drawButtonHints(renderer, labels.btn1, "Hold: Views", labels.btn3, labels.btn4);
   GUI.drawSideButtonHints(renderer, "^", "v");
 

@@ -61,6 +61,7 @@ void AutomationActivity::saveRules() {
     file.write(reinterpret_cast<const uint8_t*>(&r), sizeof(Rule));
   }
   file.close();
+  automation::reload();  // the runner picks up the edit immediately
 }
 
 // ---------------------------------------------------------------------------
@@ -82,6 +83,10 @@ void AutomationActivity::onExit() { Activity::onExit(); }
 // ---------------------------------------------------------------------------
 
 void AutomationActivity::loop() {
+  if (msgUntilMs && millis() >= msgUntilMs) {
+    msgUntilMs = 0;
+    requestUpdate();
+  }
   // --- RULE_LIST ---
   if (state == RULE_LIST) {
     if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
@@ -199,6 +204,15 @@ void AutomationActivity::loop() {
               state = RULE_LIST;
             } else {
               const auto& text = std::get<KeyboardResult>(result.data).text;
+              int h = 0;
+              int m = 0;
+              if (text.empty() || (editRule.trigger == Rule::TIMER && !automation::parseTime(text.c_str(), h, m))) {
+                snprintf(msgBuf, sizeof(msgBuf), "%s", text.empty() ? "Value required" : "Use 24h HH:MM");
+                msgUntilMs = millis() + 1500;
+                state = RULE_LIST;
+                requestUpdate();
+                return;
+              }
               strncpy(editRule.triggerValue, text.c_str(), sizeof(editRule.triggerValue) - 1);
               editRule.triggerValue[sizeof(editRule.triggerValue) - 1] = '\0';
               editFieldIndex = 0;
@@ -309,6 +323,11 @@ void AutomationActivity::renderRuleList() const {
         if (canAdd && i == ruleCount) return "";
         return rules[i].enabled ? "enabled" : "disabled";
       });
+
+  // Deep sleep cuts power on the Xteink boards, so rules cannot wake the device.
+  renderer.drawCenteredText(SMALL_FONT_ID, listTop + listH - renderer.getLineHeight(SMALL_FONT_ID) - 4,
+                            "Rules run while the device is on");
+  if (msgUntilMs && millis() < msgUntilMs) GUI.drawPopup(renderer, msgBuf);
 
   const auto labels = mappedInput.mapLabels("Back", "Toggle", "Del", "Edit");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

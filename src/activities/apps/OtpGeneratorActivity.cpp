@@ -1,38 +1,55 @@
 #include "OtpGeneratorActivity.h"
 
 #include <GfxRenderer.h>
-#include <esp_random.h>
+
+#include <cstring>
 
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/TrueRandom.h"
 
 void OtpGeneratorActivity::generatePage() {
-  esp_fill_random(pageData, sizeof(pageData));
+  pageData = history[pageNumber % HISTORY];
+  trueRandomFill(pageData, BYTES_PER_PAGE);
+  if (pageNumber >= pageCount) pageCount = pageNumber + 1;
 }
 
 void OtpGeneratorActivity::onEnter() {
   Activity::onEnter();
   pageNumber = 0;
+  pageCount = 0;
   generatePage();
   requestUpdate();
 }
 
-void OtpGeneratorActivity::onExit() { Activity::onExit(); }
+void OtpGeneratorActivity::onExit() {
+  memset(history, 0, sizeof(history));  // pad material leaves RAM with the screen
+  Activity::onExit();
+}
 
 void OtpGeneratorActivity::loop() {
   if (mappedInput.wasPressed(MappedInputManager::Button::Back)) { finish(); return; }
 
   if (mappedInput.wasPressed(MappedInputManager::Button::Left) ||
       mappedInput.wasPressed(MappedInputManager::Button::Up)) {
-    if (pageNumber > 0) { pageNumber--; generatePage(); requestUpdate(); }
+    // Back through this session's pages (the last HISTORY of them), unchanged.
+    if (pageNumber > 0 && pageNumber > pageCount - HISTORY) {
+      pageNumber--;
+      pageData = history[pageNumber % HISTORY];
+      requestUpdate();
+    }
     return;
   }
 
   if (mappedInput.wasPressed(MappedInputManager::Button::Right) ||
       mappedInput.wasPressed(MappedInputManager::Button::Down)) {
     pageNumber++;
-    generatePage();
+    if (pageNumber < pageCount) {
+      pageData = history[pageNumber % HISTORY];  // already generated: show it again
+    } else {
+      generatePage();
+    }
     requestUpdate();
     return;
   }

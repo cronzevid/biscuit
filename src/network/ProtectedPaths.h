@@ -12,10 +12,11 @@
 // match, so the stores' temp/backup siblings are covered too.
 namespace protectedpaths {
 
-// biscuit adds its own secret stores: password manager, TOTP seeds and the PIN/duress config.
-inline constexpr const char* SENSITIVE_FILES[] = {"/.crosspoint/wifi.json",      "/.crosspoint/opds.json",
-                                                  "/.crosspoint/koreader.json",  "/.crosspoint/passwords.json",
-                                                  "/biscuit/totp.dat",           "/biscuit/security.dat"};
+// biscuit adds its own secret stores: password manager (old and encrypted), TOTP seeds, the
+// PIN/duress config, and the hidden duress vault (prefix: everything under it).
+inline constexpr const char* SENSITIVE_FILES[] = {
+    "/.crosspoint/wifi.json",    "/.crosspoint/opds.json", "/.crosspoint/koreader.json", "/.crosspoint/passwords.json",
+    "/biscuit/passwords.bin",    "/biscuit/totp.dat",      "/biscuit/security.dat",      "/.biscuit_vault"};
 
 // SdFat also opens a name by its generated 8.3 alias (".crosspoint" is
 // CROSSP~1), which no spelling check can map back to the long name.

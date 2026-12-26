@@ -16,14 +16,19 @@
 
 // Static instance pointer for C callback
 static PacketMonitorActivity* activeMonitor = nullptr;
+// Frames to record: the Wi-Fi task only queues them; loop() writes the PCAP file. Writing from
+// the callback blocked the Wi-Fi task on the SD lock and dropped packets.
+static PacketRingBuffer pcapBuf;
 
 static void promiscuousCallback(void* buf, wifi_promiscuous_pkt_type_t type) {
   if (!activeMonitor || !buf) return;
   const wifi_promiscuous_pkt_t* pkt = static_cast<const wifi_promiscuous_pkt_t*>(buf);
-  activeMonitor->onPacket(pkt->payload, pkt->rx_ctrl.sig_len, pkt->rx_ctrl.rssi);
+  activeMonitor->onPacket(pkt);
 }
 
-void PacketMonitorActivity::onPacket(const uint8_t* buf, uint16_t len, int rssi) {
+void PacketMonitorActivity::onPacket(const wifi_promiscuous_pkt_t* pkt) {
+  const uint8_t* buf = pkt->payload;
+  const uint16_t len = pkt->rx_ctrl.sig_len;
   portENTER_CRITICAL(&statsMux);
   totalPackets = totalPackets + 1;
   intervalPackets = intervalPackets + 1;
@@ -53,20 +58,23 @@ void PacketMonitorActivity::onPacket(const uint8_t* buf, uint16_t len, int rssi)
   }
   portEXIT_CRITICAL(&statsMux);
 
-  // Write to PCAP file if recording
+  // Queue for the PCAP file if recording
   if (pcapRecording && pcapFileOpen) {
-    if (captureMode == CAPTURE_EAPOL_ONLY && !isEapolPacket(buf, len)) return;
-    if (isEapolPacket(buf, len)) eapolFound = true;
-    if (xSemaphoreTake(fileMux, pdMS_TO_TICKS(50)) == pdTRUE) {
-      writePcapPacket(buf, len);
-      xSemaphoreGive(fileMux);
-    }
+    const bool eapol = isEapolPacket(buf, len);
+    if (captureMode == CAPTURE_EAPOL_ONLY && !eapol) return;
+    if (eapol) eapolFound = true;
+    if (!pcapBuf.push(pkt)) pcapDropped = pcapDropped + 1;
   }
+}
+
+void PacketMonitorActivity::drainPcap() {
+  if (!pcapFileOpen) return;
+  CapturedPacket frame;
+  while (pcapBuf.pop(frame)) writePcapPacket(frame);
 }
 
 void PacketMonitorActivity::onEnter() {
   Activity::onEnter();
-  if (!fileMux) fileMux = xSemaphoreCreateMutex();
   totalPackets = 0;
   intervalPackets = 0;
   packetsPerSec = 0;
@@ -93,10 +101,6 @@ void PacketMonitorActivity::onExit() {
   Activity::onExit();
   stopPcapRecording();
   stopMonitor();
-  if (fileMux) {
-    vSemaphoreDelete(fileMux);
-    fileMux = nullptr;
-  }
 }
 
 void PacketMonitorActivity::startMonitor() {
@@ -141,6 +145,8 @@ void PacketMonitorActivity::saveToCsv() {
 }
 
 void PacketMonitorActivity::startPcapRecording() {
+  pcapBuf.clear();
+  pcapDropped = 0;
   Storage.mkdir("/biscuit");
   Storage.mkdir("/biscuit/pcap");
   char filename[64];
@@ -160,13 +166,11 @@ void PacketMonitorActivity::startPcapRecording() {
 
 void PacketMonitorActivity::stopPcapRecording() {
   pcapRecording = false;
-  if (fileMux && xSemaphoreTake(fileMux, pdMS_TO_TICKS(1000)) == pdTRUE) {
-    if (pcapFileOpen) {
-      pcapFile.flush();
-      pcapFile.close();
-      pcapFileOpen = false;
-    }
-    xSemaphoreGive(fileMux);
+  drainPcap();
+  if (pcapFileOpen) {
+    pcapFile.flush();
+    pcapFile.close();
+    pcapFileOpen = false;
   }
 }
 
@@ -178,7 +182,7 @@ void PacketMonitorActivity::writePcapHeader() {
     uint16_t version_minor = 4;
     int32_t thiszone = 0;
     uint32_t sigfigs = 0;
-    uint32_t snaplen = 65535;
+    uint32_t snaplen = 256;  // PacketRingBuffer keeps the first 256 bytes of each frame
     uint32_t network = 105;  // IEEE 802.11
   } __attribute__((packed)) header;
 
@@ -186,17 +190,19 @@ void PacketMonitorActivity::writePcapHeader() {
   pcapFileSize = sizeof(header);
 }
 
-void PacketMonitorActivity::writePcapPacket(const uint8_t* data, uint16_t len) {
-  // PCAP packet header
-  uint32_t ts = millis() / 1000;
-  uint32_t ts_usec = (millis() % 1000) * 1000;
+void PacketMonitorActivity::writePcapPacket(const CapturedPacket& frame) {
+  const uint8_t* data = frame.data;
+  const uint16_t len = frame.len;
+  // PCAP packet header, stamped with the capture time
+  uint32_t ts = frame.timestampMs / 1000;
+  uint32_t ts_usec = (frame.timestampMs % 1000) * 1000;
 
   struct {
     uint32_t ts_sec;
     uint32_t ts_usec;
     uint32_t incl_len;
     uint32_t orig_len;
-  } __attribute__((packed)) pktHeader = {ts, ts_usec, len, len};
+  } __attribute__((packed)) pktHeader = {ts, ts_usec, len, frame.origLen};
 
   pcapFile.write(reinterpret_cast<const uint8_t*>(&pktHeader), sizeof(pktHeader));
   pcapFile.write(data, len);
@@ -216,6 +222,7 @@ bool PacketMonitorActivity::isEapolPacket(const uint8_t* data, uint16_t len) con
 
 void PacketMonitorActivity::loop() {
   if (!monitoring) return;
+  if (pcapRecording) drainPcap();
 
   unsigned long now = millis();
 

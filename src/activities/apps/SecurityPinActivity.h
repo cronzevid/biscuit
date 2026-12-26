@@ -4,15 +4,17 @@
 
 class SecurityPinActivity final : public Activity {
  public:
-  explicit SecurityPinActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-      : Activity("SecurityPin", renderer, mappedInput) {}
+  // bootLock: the device lock shown at boot/wake (no Back; the main PIN unlocks, the duress PIN
+  // unlocks into duress mode). Otherwise the PIN settings screen from the Defense menu.
+  explicit SecurityPinActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool bootLock = false)
+      : Activity("SecurityPin", renderer, mappedInput), bootLock(bootLock) {}
 
   void onEnter() override;
   void onExit() override;
   void loop() override;
   void render(RenderLock&&) override;
 
-  // Check if PIN protection is enabled (reads SD card)
+  // Whether the boot lock must be shown (reads the lock config on the SD card)
   static bool isPinEnabled();
 
  private:
@@ -28,14 +30,17 @@ class SecurityPinActivity final : public Activity {
   uint8_t storedPinHash[32] = {};
   uint8_t storedDuressHash[32] = {};
   uint8_t flags = 0;  // bit0=pin enabled, bit1=duress enabled, bit2=auto-wipe on 5 fails, bits4-7=PIN length
-  int failCount = 0;
+  int failCount = 0;  // persisted (byte 65 of the config) so leaving the screen does not reset it
+  const bool bootLock;
+  // The boot lock reads the real config (inside the vault during duress); the settings screen
+  // edits /biscuit, which is the decoy during duress, so duress can never disable the real lock.
+  const char* configPath() const;
   static constexpr int MAX_FAILS = 5;
 
   // Settings menu
   int menuIndex = 0;
   static constexpr int MENU_ITEMS = 5;  // Change PIN, Set Duress PIN, Toggle Auto-Wipe, Disable PIN, Back
 
-  static constexpr const char* PIN_PATH = "/biscuit/security.dat";
 
   // New PIN being set
   char newPin[7] = {};

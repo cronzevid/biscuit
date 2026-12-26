@@ -14,6 +14,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/Pkcs7.h"
+#include "util/TrueRandom.h"
 
 // ---------------------------------------------------------------------------
 // Crypto helpers
@@ -179,7 +180,7 @@ bool SdEncryptionActivity::encryptFile(const char* path, const uint8_t key[32]) 
 
   // --- Generate IV ---
   uint8_t iv[IV_LEN];
-  esp_fill_random(iv, IV_LEN);
+  trueRandomFill(iv, IV_LEN);
 
   // --- Encrypt ---
   uint8_t* cipher = static_cast<uint8_t*>(malloc(padded));

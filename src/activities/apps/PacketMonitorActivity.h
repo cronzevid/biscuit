@@ -9,6 +9,7 @@
 #include <HalStorage.h>
 
 #include "activities/Activity.h"
+#include "util/PacketRingBuffer.h"
 
 class PacketMonitorActivity final : public Activity {
  public:
@@ -23,7 +24,7 @@ class PacketMonitorActivity final : public Activity {
   bool skipLoopDelay() override { return monitoring; }
 
   // Packet callback (called from promiscuous callback, must be fast)
-  void onPacket(const uint8_t* buf, uint16_t len, int rssi);
+  void onPacket(const wifi_promiscuous_pkt_t* pkt);
 
  private:
   bool monitoring = false;
@@ -50,7 +51,8 @@ class PacketMonitorActivity final : public Activity {
   enum CaptureMode { CAPTURE_ALL, CAPTURE_EAPOL_ONLY };
   CaptureMode captureMode = CAPTURE_ALL;
   bool pcapRecording = false;
-  SemaphoreHandle_t fileMux = nullptr;
+  volatile uint32_t pcapDropped = 0;  // frames lost because the ring buffer was full
+  void drainPcap();
   HalFile pcapFile;
   bool pcapFileOpen = false;
   volatile uint32_t packetsSaved = 0;
@@ -65,6 +67,6 @@ class PacketMonitorActivity final : public Activity {
   void startPcapRecording();
   void stopPcapRecording();
   void writePcapHeader();
-  void writePcapPacket(const uint8_t* data, uint16_t len);
+  void writePcapPacket(const CapturedPacket& frame);
   bool isEapolPacket(const uint8_t* data, uint16_t len) const;
 };

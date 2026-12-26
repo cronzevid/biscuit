@@ -12,6 +12,7 @@
 #include "QuickWipeActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "activities/ActivityManager.h"
 #include "util/DuressManager.h"
 
 // ---------------------------------------------------------------------------
@@ -49,13 +50,23 @@ void SecurityPinActivity::showMessage(const char* msg, unsigned long durationMs)
 // Storage
 // ---------------------------------------------------------------------------
 
+namespace {
+constexpr const char* SETTINGS_CONFIG = "/biscuit/security.dat";
+}
+
+const char* SecurityPinActivity::configPath() const {
+  return bootLock ? duress::lockConfigPath() : SETTINGS_CONFIG;
+}
+
 void SecurityPinActivity::loadConfig() {
-  Storage.recoverAtomic(PIN_PATH);
-  auto file = Storage.open(PIN_PATH);
+  const char* path = configPath();
+  Storage.recoverAtomic(path);
+  auto file = Storage.open(path);
   if (!file) return;
 
-  uint8_t buf[65];
-  int read = file.read(buf, 65);
+  // 65 bytes: PIN hash, duress hash, flags; 66 with the persisted fail count.
+  uint8_t buf[66] = {};
+  int read = file.read(buf, sizeof(buf));
   file.close();
 
   if (read < 65) return;
@@ -63,20 +74,25 @@ void SecurityPinActivity::loadConfig() {
   memcpy(storedPinHash, buf, 32);
   memcpy(storedDuressHash, buf + 32, 32);
   flags = buf[64];
+  failCount = read >= 66 ? buf[65] : 0;
 }
 
 void SecurityPinActivity::saveConfig() {
-  Storage.mkdir("/biscuit");
-  uint8_t buf[65];
+  const char* path = configPath();
+  // The vault directory already exists when its config is the target.
+  if (!bootLock) Storage.mkdir("/biscuit");
+  uint8_t buf[66];
   memcpy(buf, storedPinHash, 32);
   memcpy(buf + 32, storedDuressHash, 32);
   buf[64] = flags;
-  Storage.writeFileAtomic(PIN_PATH, buf, sizeof(buf));
+  buf[65] = static_cast<uint8_t>(failCount);
+  Storage.writeFileAtomic(path, buf, sizeof(buf));
 }
 
 bool SecurityPinActivity::isPinEnabled() {
-  Storage.recoverAtomic(PIN_PATH);
-  auto file = Storage.open(PIN_PATH);
+  const char* path = duress::lockConfigPath();
+  Storage.recoverAtomic(path);
+  auto file = Storage.open(path);
   if (!file) return false;
 
   uint8_t buf[65];
@@ -98,10 +114,16 @@ void SecurityPinActivity::onEnter() {
   clearPinBuffer();
   memset(msgBuf, 0, sizeof(msgBuf));
   msgUntilMs = 0;
-  failCount = 0;
+
+  if (bootLock && !(flags & 0x01)) {
+    // The config vanished since boot (card swapped): there is no PIN to check, never lock out.
+    activityManager.requireUnlock(false);
+    finish();
+    return;
+  }
 
   // If no PIN is configured, go straight to settings so the user can set one
-  if (!(flags & 0x01)) {
+  if (!(flags & 0x01) && !bootLock) {
     state = SETTINGS_MENU;
     menuIndex = 0;
   } else {
@@ -146,8 +168,8 @@ void SecurityPinActivity::loop() {
 // ---------------------------------------------------------------------------
 
 void SecurityPinActivity::handlePinEntry() {
-  // This screen only guards the PIN settings (it is not a boot lock), so Back simply leaves.
-  if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+  // The boot lock cannot be left without a PIN; the settings guard can.
+  if (!bootLock && mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     finish();
     return;
   }
@@ -202,18 +224,33 @@ void SecurityPinActivity::handlePinEntry() {
 
     // Check main PIN
     if ((flags & 0x01) && checkPin(pinBuffer, storedPinHash)) {
-      DURESS.deactivate();
-      // Authenticated: open the settings so the PIN can be changed or disabled.
       clearPinBuffer();
-      failCount = 0;
+      if (failCount != 0) {
+        failCount = 0;
+        saveConfig();
+      }
+      if (bootLock) {
+        // Save before leave(): the config moves back with the vault.
+        duress::leave();
+        activityManager.requireUnlock(false);
+        finish();
+        return;
+      }
+      // Authenticated: open the settings so the PIN can be changed or disabled.
       state = SETTINGS_MENU;
       menuIndex = 0;
       requestUpdate();
       return;
     }
-    // Check duress PIN
+    // Check duress PIN: looks like a normal unlock, with the real data hidden.
     if ((flags & 0x02) && checkPin(pinBuffer, storedDuressHash)) {
-      DURESS.activate();
+      clearPinBuffer();
+      if (failCount != 0) {
+        failCount = 0;
+        saveConfig();
+      }
+      duress::enter();
+      if (bootLock) activityManager.requireUnlock(false);
       finish();
       return;
     }
@@ -222,9 +259,11 @@ void SecurityPinActivity::handlePinEntry() {
     failCount++;
     if (failCount >= MAX_FAILS && (flags & 0x04)) {
       QuickWipeActivity::performWipe();
+      if (bootLock) activityManager.requireUnlock(false);
       finish();
       return;
     }
+    saveConfig();
 
     char buf[24];
     snprintf(buf, sizeof(buf), "Wrong PIN (%d/%d)", failCount, MAX_FAILS);
@@ -433,7 +472,8 @@ void SecurityPinActivity::renderPinEntry() const {
   const auto pageWidth  = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
 
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, "Enter PIN");
+  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight},
+                 bootLock ? "Locked" : "Enter PIN", nullptr, /*backButton=*/!bootLock);
 
   const int headerBottom = metrics.topPadding + metrics.headerHeight;
   const int boxY = headerBottom + (pageHeight - headerBottom - metrics.buttonHintsHeight - 56) / 2;
@@ -456,7 +496,7 @@ void SecurityPinActivity::renderPinEntry() const {
     renderer.drawCenteredText(UI_10_FONT_ID, boxY + 56 + 44, msgBuf);
   }
 
-  const auto labels = mappedInput.mapLabels("Back", "Confirm", "<", ">");
+  const auto labels = mappedInput.mapLabels(bootLock ? "" : "Back", "Confirm", "<", ">");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   GUI.drawSideButtonHints(renderer, "Up", "Down");
 }

@@ -11,6 +11,7 @@
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/DuressManager.h"
 
 // Overwrite-before-delete: fill file with random bytes then remove it.
 // Returns number of bytes wiped, or -1 on error.
@@ -134,6 +135,8 @@ int QuickWipeActivity::wipeDirectory(const char* path) {
 // Static wipe — no UI, used by SecurityPinActivity.
 int QuickWipeActivity::performWipe() {
   int count = wipeDirectory("/biscuit");
+  count += wipeDirectory(duress::VAULT_DIR);  // the real data while duress mode is on
+  count += wipeDirectory(duress::DECOY_DIR);
   count += wipeDirectory("/.crosspoint");
   return count;
 }

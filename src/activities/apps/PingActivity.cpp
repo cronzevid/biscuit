@@ -9,7 +9,9 @@
 #include "MappedInputManager.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
+#include "activities/network/WifiSelectionActivity.h"
 #include "fontIds.h"
+#include "util/RadioManager.h"
 
 void PingActivity::onEnter() {
   Activity::onEnter();
@@ -20,88 +22,138 @@ void PingActivity::onEnter() {
   minRtt = 0;
   maxRtt = 0;
   totalRtt = 0;
+  replyCount = 0;
+  startedWifi = false;
 
+  if (WiFi.status() == WL_CONNECTED) {
+    askHost();
+    return;
+  }
+  // Not on a network yet: join one first, like the mDNS browser.
+  startedWifi = RADIO.getState() != RadioManager::RadioState::WIFI;
+  RADIO.ensureWifi();
+  startActivityForResult(std::make_unique<WifiSelectionActivity>(renderer, mappedInput),
+                         [this](const ActivityResult& result) {
+                           if (result.isCancelled || WiFi.status() != WL_CONNECTED) {
+                             finish();
+                             return;
+                           }
+                           askHost();
+                         });
+}
+
+void PingActivity::askHost() {
   startActivityForResult(
       std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, "Ping Host/IP", "8.8.8.8", 253),
       [this](const ActivityResult& result) {
         if (result.isCancelled) {
           finish();
-        } else {
-          targetHost = std::get<KeyboardResult>(result.data).text;
-          if (targetHost.empty()) {
-            finish();
-          } else {
-            state = PINGING;
-            lastPingTime = 0;
-          }
+          return;
         }
+        targetHost = std::get<KeyboardResult>(result.data).text;
+        if (targetHost.empty() || !startSession()) {
+          finish();
+          return;
+        }
+        state = PINGING;
+        requestUpdate();
       });
 }
 
-void PingActivity::onExit() { Activity::onExit(); }
+void PingActivity::onExit() {
+  stopSession();
+  if (startedWifi) RADIO.shutdown();
+  Activity::onExit();
+}
 
-void PingActivity::doPing() {
-  if (WiFi.status() != WL_CONNECTED) {
-    PingResult pr;
-    pr.success = false;
-    pr.rttMs = 0;
-    {
-      RenderLock lock;  // results is read by render()
-      results.push_back(pr);
-      if (static_cast<int>(results.size()) > MAX_DISPLAY_RESULTS) {
-        results.erase(results.begin());
-      }
-    }
-    totalSent++;
-    return;
+bool PingActivity::startSession() {
+  IPAddress ip;
+  if (!WiFi.hostByName(targetHost.c_str(), ip)) {
+    LOG_ERR("PING", "Cannot resolve %s", targetHost.c_str());
+    return false;
   }
+  esp_ping_config_t config = ESP_PING_DEFAULT_CONFIG();
+  IP_ADDR4(&config.target_addr, ip[0], ip[1], ip[2], ip[3]);
+  config.count = ESP_PING_COUNT_INFINITE;
+  config.interval_ms = PING_INTERVAL_MS;
+  config.timeout_ms = 1500;
 
-  WiFiClient client;
-  unsigned long start = millis();
-  bool ok = client.connect(targetHost.c_str(), 80, 3000);
-  unsigned long rtt = millis() - start;
-  client.stop();
+  esp_ping_callbacks_t callbacks = {};
+  callbacks.cb_args = this;
+  callbacks.on_ping_success = onPingSuccess;
+  callbacks.on_ping_timeout = onPingTimeout;
+  if (esp_ping_new_session(&config, &callbacks, &pingHandle) != ESP_OK) {
+    pingHandle = nullptr;
+    return false;
+  }
+  esp_ping_start(pingHandle);
+  return true;
+}
 
-  PingResult pr;
-  pr.success = ok;
-  pr.rttMs = ok ? rtt : 0;
+void PingActivity::stopSession() {
+  if (!pingHandle) return;
+  esp_ping_stop(pingHandle);
+  esp_ping_delete_session(pingHandle);  // waits for the ping task, so no callback runs after this
+  pingHandle = nullptr;
+}
+
+void PingActivity::onPingSuccess(esp_ping_handle_t handle, void* self) {
+  uint32_t elapsed = 0;
+  esp_ping_get_profile(handle, ESP_PING_PROF_TIMEGAP, &elapsed, sizeof(elapsed));
+  static_cast<PingActivity*>(self)->pushReply(true, elapsed);
+}
+
+void PingActivity::onPingTimeout(esp_ping_handle_t, void* self) { static_cast<PingActivity*>(self)->pushReply(false, 0); }
+
+void PingActivity::pushReply(const bool ok, const uint32_t rttMs) {
+  portENTER_CRITICAL(&replyMux);
+  if (replyCount < static_cast<int>(sizeof(replies) / sizeof(replies[0]))) {
+    replies[replyCount].success = ok;
+    replies[replyCount].rttMs = rttMs;
+    replyCount++;
+  }
+  portEXIT_CRITICAL(&replyMux);
+}
+
+void PingActivity::drainReplies() {
+  PingResult got[sizeof(replies) / sizeof(replies[0])];
+  portENTER_CRITICAL(&replyMux);
+  const int n = replyCount;
+  for (int i = 0; i < n; i++) got[i] = replies[i];
+  replyCount = 0;
+  portEXIT_CRITICAL(&replyMux);
+  if (n == 0) return;
 
   {
     RenderLock lock;  // results is read by render()
-    results.push_back(pr);
-    if (static_cast<int>(results.size()) > MAX_DISPLAY_RESULTS) {
-      results.erase(results.begin());
+    for (int i = 0; i < n; i++) {
+      results.push_back(got[i]);
+      if (static_cast<int>(results.size()) > MAX_DISPLAY_RESULTS) results.erase(results.begin());
     }
   }
-
-  totalSent++;
-  if (ok) {
+  for (int i = 0; i < n; i++) {
+    totalSent++;
+    if (!got[i].success) continue;
+    const unsigned long rtt = got[i].rttMs;
     totalSuccess++;
     totalRtt += rtt;
-    if (totalSuccess == 1) {
-      minRtt = rtt;
-      maxRtt = rtt;
-    } else {
-      if (rtt < minRtt) minRtt = rtt;
-      if (rtt > maxRtt) maxRtt = rtt;
-    }
+    if (totalSuccess == 1 || rtt < minRtt) minRtt = rtt;
+    if (totalSuccess == 1 || rtt > maxRtt) maxRtt = rtt;
   }
+  requestUpdate();
 }
 
 void PingActivity::loop() {
   if (state == PINGING) {
     if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
+      stopSession();
+      drainReplies();
       state = SUMMARY;
       requestUpdate();
       return;
     }
 
-    unsigned long now = millis();
-    if (now - lastPingTime >= PING_INTERVAL_MS) {
-      lastPingTime = now;
-      doPing();
-      requestUpdate();
-    }
+    drainReplies();
     return;
   }
 
