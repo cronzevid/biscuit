@@ -65,7 +65,8 @@ void drawDashedLine(const GfxRenderer& renderer, int x1, int x2, int y, int dash
 }  // namespace
 
 // --- Header: inverted full-width bar with UPPERCASE monospace title ---
-void MilitaryTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle) const {
+void MilitaryTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle,
+                        const bool /*backButton: no touch back target on X4*/) const {
   // Fill header bar black (inverted)
   renderer.fillRect(rect.x, rect.y, rect.width, rect.height);
 
@@ -137,38 +138,6 @@ void MilitaryTheme::drawSubHeader(const GfxRenderer& renderer, Rect rect, const 
 }
 
 // --- Tab bar: inverted selected tab, sharp corners ---
-void MilitaryTheme::drawTabBar(const GfxRenderer& renderer, const Rect rect, const std::vector<TabInfo>& tabs,
-                               bool selected) const {
-  int currentX = rect.x + MilitaryMetrics::values.contentSidePadding;
-
-  for (const auto& tab : tabs) {
-    // Uppercase tab labels
-    std::string upperLabel(tab.label);
-    for (auto& c : upperLabel) {
-      c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
-    }
-
-    const int textWidth =
-        renderer.getTextWidth(UI_10_FONT_ID, upperLabel.c_str(), tab.selected ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
-    const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
-
-    if (tab.selected) {
-      if (selected) {
-        // Active + focused: fully inverted
-        renderer.fillRect(currentX - 4, rect.y, textWidth + 8, lineHeight + 4);
-        renderer.drawText(UI_10_FONT_ID, currentX, rect.y, upperLabel.c_str(), false, EpdFontFamily::BOLD);
-      } else {
-        // Active but not focused: underline
-        renderer.fillRect(currentX, rect.y + lineHeight + 2, textWidth, 2);
-        renderer.drawText(UI_10_FONT_ID, currentX, rect.y, upperLabel.c_str(), true, EpdFontFamily::BOLD);
-      }
-    } else {
-      renderer.drawText(UI_10_FONT_ID, currentX, rect.y, upperLabel.c_str(), true, EpdFontFamily::REGULAR);
-    }
-
-    currentX += textWidth + MilitaryMetrics::values.tabSpacing;
-  }
-}
 
 // --- List: inverted selection with > prefix, dashed separators ---
 void MilitaryTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,

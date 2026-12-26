@@ -86,9 +86,9 @@
 #include "SdEncryptionActivity.h"
 #include "components/themes/radar/RadarHomeRenderer.h"
 #include "activities/home/FileBrowserActivity.h"
-#include "activities/home/RecentBooksActivity.h"
+#include "activities/library/LibraryListActivity.h"
 #include "activities/settings/OpdsServerListActivity.h"
-#include "activities/settings/SettingsActivity.h"
+#include "activities/settings/SettingsListActivity.h"
 #include "activities/network/CrossPointWebServerActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -113,6 +113,16 @@ static constexpr RadarNode kRadarNodes[8] = {
 void AppsMenuActivity::onEnter() {
   Activity::onEnter();
   selectorIndex = 0;
+  // The /biscuit tree the apps write into; once per boot (this is the home screen).
+  static bool sdTreeReady = false;
+  if (!sdTreeReady) {
+    for (const char* dir : {"/biscuit", "/biscuit/drawings", "/biscuit/pcap", "/biscuit/scans", "/biscuit/logs",
+                            "/biscuit/loot", "/biscuit/loot/handshakes", "/biscuit/loot/pmkid", "/biscuit/loot/ble",
+                            "/biscuit/loot/hashcat", "/biscuit/portals", "/biscuit/targets"}) {
+      Storage.mkdir(dir);
+    }
+    sdTreeReady = true;
+  }
   // Check badges once on enter (SD I/O only here, not in periodic refresh)
   badgeSecurity = Storage.exists("/biscuit/security.dat") ? 0 : -1;
   refreshSystemInfo();
@@ -262,7 +272,7 @@ void AppsMenuActivity::loop() {
           case 6: {
             std::vector<AppCategoryActivity::AppEntry> e = {
                 {"Open Book", "Browse and open an ebook", UIIcon::Book, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<FileBrowserActivity>(r, m); }},
-                {"Recent Books", "Continue where you left off", UIIcon::Recent, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<RecentBooksActivity>(r, m); }},
+                {"Library", "Recent books and your collection", UIIcon::Recent, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<LibraryListActivity>(r, m); }},
                 {"OPDS Browser", "Download books from OPDS servers", UIIcon::Library, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<OpdsServerListActivity>(r, m, true); }},
                 {"Reading Stats", "Pages read, streaks, progress", UIIcon::Book, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<ReadingStatsActivity>(r, m); }},
                 {"Browse Files", "File manager for SD card", UIIcon::Folder, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<FileBrowserActivity>(r, m); }},
@@ -273,7 +283,7 @@ void AppsMenuActivity::loop() {
           case 7: {
             std::vector<AppCategoryActivity::AppEntry> e = {
                 AppCategoryActivity::SectionHeader("PREFERENCES"),
-                {"Settings", "Display, reader, controls, system", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SettingsActivity>(r, m); }},
+                {"Settings", "Display, reader, controls, system", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SettingsListActivity>(r, m); }},
                 AppCategoryActivity::SectionHeader("FILE TRANSFER"),
                 {"WiFi Transfer", "Upload/download via WiFi", UIIcon::Transfer, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<CrossPointWebServerActivity>(r, m); }},
                 AppCategoryActivity::SectionHeader("SYSTEM"),
@@ -478,7 +488,7 @@ void AppsMenuActivity::loop() {
           // READER
           std::vector<AppCategoryActivity::AppEntry> e = {
               {"Open Book", "Browse and open an ebook", UIIcon::Book, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<FileBrowserActivity>(r, m); }},
-              {"Recent Books", "Continue where you left off", UIIcon::Recent, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<RecentBooksActivity>(r, m); }},
+              {"Library", "Recent books and your collection", UIIcon::Recent, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<LibraryListActivity>(r, m); }},
               {"OPDS Browser", "Download books from OPDS servers", UIIcon::Library, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<OpdsServerListActivity>(r, m, true); }},
               {"Reading Stats", "Pages read, streaks, progress", UIIcon::Book, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<ReadingStatsActivity>(r, m); }},
               {"Browse Files", "File manager for SD card", UIIcon::Folder, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<FileBrowserActivity>(r, m); }},
@@ -490,7 +500,7 @@ void AppsMenuActivity::loop() {
           // SETTINGS — promoted to main tile
           std::vector<AppCategoryActivity::AppEntry> e = {
               AppCategoryActivity::SectionHeader("PREFERENCES"),
-              {"Settings", "Display, reader, controls, system", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SettingsActivity>(r, m); }},
+              {"Settings", "Display, reader, controls, system", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SettingsListActivity>(r, m); }},
               AppCategoryActivity::SectionHeader("FILE TRANSFER"),
               {"WiFi Transfer", "Upload/download via WiFi", UIIcon::Transfer, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<CrossPointWebServerActivity>(r, m); }},
               AppCategoryActivity::SectionHeader("SYSTEM"),

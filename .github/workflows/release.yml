@@ -36,6 +36,15 @@ jobs:
           key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
           restore-keys: pio-${{ runner.os }}-
 
+      - name: Pin pioarduino core inside the platform penv
+        run: |
+          set -euo pipefail
+          # custom_sdkconfig envs run a nested `pio run` from ~/.platformio/penv, whose open-ended
+          # "pioarduino>=6.1.19" pulls 6.2.0 and fights the platform's tool-scons pin (upstream CI fix,
+          # https://github.com/pioarduino/platform-espressif32/issues/529).
+          pio pkg install -e gh_release
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+
       - name: Build Biscuit
         run: pio run -e gh_release
 

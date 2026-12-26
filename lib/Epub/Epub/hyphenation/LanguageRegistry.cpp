@@ -1,5 +1,7 @@
 #include "LanguageRegistry.h"
 
+// Pattern licenses and copyright notices: licenses/hyphenation.txt.
+
 #include <algorithm>
 #include <array>
 
@@ -10,8 +12,8 @@
 namespace {
 
 // English hyphenation patterns (3/3 minimum prefix/suffix length)
-LanguageHyphenator englishHyphenator(en_patterns, isLatinLetter, toLowerLatin, 3, 3);
-LanguageHyphenator russianHyphenator(ru_patterns, isCyrillicLetter, toLowerCyrillic);
+LanguageHyphenator englishHyphenator(en_patterns, isLatinLetter, 3, 3);
+LanguageHyphenator russianHyphenator(ru_patterns, isCyrillicLetter);
 
 // biscuit keeps only en/ru patterns to save flash (~270 KB); other languages are not hyphenated.
 using EntryArray = std::array<LanguageEntry, 2>;
@@ -29,9 +31,4 @@ const LanguageHyphenator* getLanguageHyphenatorForPrimaryTag(const std::string& 
   const auto it = std::find_if(allEntries.begin(), allEntries.end(),
                                [&primaryTag](const LanguageEntry& entry) { return primaryTag == entry.primaryTag; });
   return (it != allEntries.end()) ? it->hyphenator : nullptr;
-}
-
-LanguageEntryView getLanguageEntries() {
-  const auto& allEntries = entries();
-  return LanguageEntryView{allEntries.data(), allEntries.size()};
 }

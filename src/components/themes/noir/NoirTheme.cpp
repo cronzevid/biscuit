@@ -78,7 +78,8 @@ const uint8_t* iconForName(UIIcon icon, int size) {
 }
 }  // namespace
 
-void NoirTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle) const {
+void NoirTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* title, const char* subtitle,
+                        const bool /*backButton: no touch back target on X4*/) const {
   renderer.fillRect(rect.x, rect.y, rect.width, rect.height, true);
 
   const bool showBatteryPercentage =
@@ -132,34 +133,6 @@ void NoirTheme::drawSubHeader(const GfxRenderer& renderer, Rect rect, const char
   renderer.drawText(UI_10_FONT_ID, currentX, rect.y + 6, truncatedLabel.c_str(), false, EpdFontFamily::REGULAR);  // white text
 }
 
-void NoirTheme::drawTabBar(const GfxRenderer& renderer, Rect rect, const std::vector<TabInfo>& tabs,
-                           bool selected) const {
-  int currentX = rect.x + NoirMetrics::values.contentSidePadding;
-
-  for (const auto& tab : tabs) {
-    const int textWidth = renderer.getTextWidth(UI_10_FONT_ID, tab.label, EpdFontFamily::REGULAR);
-    const int tabWidth = textWidth + 2 * hPaddingInSelection;
-
-    if (tab.selected) {
-      if (selected) {
-        // Active + focused: full black fill with white text
-        renderer.fillRoundedRect(currentX, rect.y + 1, tabWidth, rect.height - 4, cornerRadius, Color::Black);
-      } else {
-        // Active but not focused: black fill, slightly inset
-        renderer.fillRoundedRect(currentX, rect.y + 2, tabWidth, rect.height - 5, cornerRadius, Color::Black);
-      }
-    }
-
-    // White text if this tab is selected, black text otherwise
-    renderer.drawText(UI_10_FONT_ID, currentX + hPaddingInSelection, rect.y + 6, tab.label,
-                      !tab.selected, EpdFontFamily::REGULAR);
-
-    currentX += tabWidth + NoirMetrics::values.tabSpacing;
-  }
-
-  // Bottom separator line
-  renderer.drawLine(rect.x, rect.y + rect.height - 1, rect.x + rect.width - 1, rect.y + rect.height - 1, true);
-}
 
 void NoirTheme::drawList(const GfxRenderer& renderer, Rect rect, int itemCount, int selectedIndex,
                          const std::function<std::string(int index)>& rowTitle,
