@@ -31,7 +31,11 @@
 #include "SudokuActivity.h"
 #include "TetrisActivity.h"
 #include "SdFileBrowserActivity.h"
+#include "BleAnalyzerActivity.h"
+#include "BlerpCheckActivity.h"
 #include "CsiMotionActivity.h"
+#include "FoxHuntActivity.h"
+#include "MacMonitorActivity.h"
 #include "RemoteIdActivity.h"
 #include "SpectrumActivity.h"
 #include "UnitConverterActivity.h"
@@ -177,6 +181,9 @@ void AppsMenuActivity::loop() {
                 {"Spectrum (SDR)", "2.4 GHz spectrum, waterfall, locator", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SpectrumActivity>(r, m); }},
                 {"Drone Remote ID", "Drones, their position and pilot", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<RemoteIdActivity>(r, m); }},
                 {"Motion Sensor", "Detect movement via Wi-Fi CSI", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<CsiMotionActivity>(r, m); }},
+                {"Fox Hunt", "Walk toward a device by its signal", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<FoxHuntActivity>(r, m); }},
+                {"MAC Monitor", "Every Wi-Fi device heard, new + random", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<MacMonitorActivity>(r, m); }},
+                {"BLE Analyzer", "Bluetooth by kind, rate, iBeacons", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<BleAnalyzerActivity>(r, m); }},
                 {"Deauth Detector", "Monitor deauth frame spikes", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<DeauthDetectorActivity>(r, m); }},
             };
             app = std::make_unique<AppCategoryActivity>(renderer, mappedInput, "Recon", std::move(e), true, 0);
@@ -191,6 +198,7 @@ void AppsMenuActivity::loop() {
                 {"Emergency SOS", "SOS beacon + dead man switch", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<EmergencyActivity>(r, m); }},
                 AppCategoryActivity::SectionHeader("DETECTION"),
                 {"Tracker Detector", "Detect AirTags following you", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<TrackerDetectorActivity>(r, m); }},
+                {"BLE Re-pair Check", "Can a stranger pair with your device?", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<BlerpCheckActivity>(r, m); }},
                 {"Security Sweep", "Scan for cameras/trackers/rogues", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SweepActivity>(r, m); }},
                 {"Network Monitor", "Detect rogue APs + suspicious frames", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<NetworkMonitorActivity>(r, m); }},
                 {"Phone Tether", "BLE proximity disconnect alert", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<PhoneTetherActivity>(r, m); }},
@@ -391,6 +399,9 @@ void AppsMenuActivity::loop() {
               {"Spectrum (SDR)", "2.4 GHz spectrum, waterfall, locator", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SpectrumActivity>(r, m); }},
               {"Drone Remote ID", "Drones, their position and pilot", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<RemoteIdActivity>(r, m); }},
               {"Motion Sensor", "Detect movement via Wi-Fi CSI", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<CsiMotionActivity>(r, m); }},
+              {"Fox Hunt", "Walk toward a device by its signal", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<FoxHuntActivity>(r, m); }},
+              {"MAC Monitor", "Every Wi-Fi device heard, new + random", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<MacMonitorActivity>(r, m); }},
+              {"BLE Analyzer", "Bluetooth by kind, rate, iBeacons", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<BleAnalyzerActivity>(r, m); }},
               {"Deauth Detector", "Monitor deauth frame spikes", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<DeauthDetectorActivity>(r, m); }},
           };
           app = std::make_unique<AppCategoryActivity>(renderer, mappedInput, "Recon", std::move(e), true, 0);
@@ -406,6 +417,7 @@ void AppsMenuActivity::loop() {
               {"Emergency SOS", "SOS beacon + dead man switch", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<EmergencyActivity>(r, m); }},
               AppCategoryActivity::SectionHeader("DETECTION"),
               {"Tracker Detector", "Detect AirTags following you", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<TrackerDetectorActivity>(r, m); }},
+              {"BLE Re-pair Check", "Can a stranger pair with your device?", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<BlerpCheckActivity>(r, m); }},
               {"Security Sweep", "Scan for cameras/trackers/rogues", UIIcon::Settings, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SweepActivity>(r, m); }},
               {"Network Monitor", "Detect rogue APs + suspicious frames", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<NetworkMonitorActivity>(r, m); }},
               {"Phone Tether", "BLE proximity disconnect alert", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<PhoneTetherActivity>(r, m); }},

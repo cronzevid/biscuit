@@ -62,6 +62,7 @@ void PacketMonitorActivity::onPacket(const wifi_promiscuous_pkt_t* pkt) {
   if (pcapRecording && pcapFileOpen) {
     const bool eapol = isEapolPacket(buf, len);
     if (captureMode == CAPTURE_EAPOL_ONLY && !eapol) return;
+    if (captureMode == CAPTURE_SAE_ONLY && !isSaeAuth(buf, len)) return;
     if (eapol) eapolFound = true;
     if (!pcapBuf.push(pkt)) pcapDropped = pcapDropped + 1;
   }
@@ -267,6 +268,12 @@ void PacketMonitorActivity::loop() {
     requestUpdate();
   }
 
+  // Down: what a recording keeps (all frames, WPA2 handshakes, WPA3 SAE exchanges).
+  if (mappedInput.wasReleased(MappedInputManager::Button::Down) && !pcapRecording) {
+    captureMode = static_cast<CaptureMode>((captureMode + 1) % 3);
+    requestUpdate();
+  }
+
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     finish();
   }
@@ -282,6 +289,8 @@ void PacketMonitorActivity::render(RenderLock&&) {
   std::string chInfo = std::string(tr(STR_CHANNEL)) + " " + std::to_string(currentChannel) +
                        (autoHop ? " (auto)" : " (manual)");
   if (pcapRecording) chInfo += " REC";
+  static const char* const FILTERS[] = {"", " [EAPOL]", " [SAE]"};
+  chInfo += FILTERS[captureMode];
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, tr(STR_PACKET_MONITOR),
                  chInfo.c_str());
 
@@ -352,6 +361,7 @@ void PacketMonitorActivity::render(RenderLock&&) {
 
   const auto labels = mappedInput.mapLabels(tr(STR_EXIT), autoHop ? "Manual" : "Auto", "Ch-", "Ch+");
   GUI.drawButtonHints(renderer, labels.btn1, "Hold: REC", labels.btn3, labels.btn4);
+  GUI.drawSideButtonHints(renderer, "", pcapRecording ? "" : "Filter");
 
   renderer.displayBuffer();
 }

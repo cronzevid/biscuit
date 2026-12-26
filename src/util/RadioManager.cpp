@@ -4,6 +4,10 @@
 #include <Logging.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <esp_mac.h>
+#include <esp_wifi.h>
+
+#include <cstring>
 
 // The radios are also switched by code that bypasses this class (WifiSelectionActivity calls
 // WiFi.mode() directly), so every decision reads the real radio state, not a cached enum.
@@ -25,6 +29,7 @@ bool RadioManager::ensureWifi() {
     LOG_ERR("RADIO", "WiFi start failed, heap: %d", ESP.getFreeHeap());
     return false;
   }
+  applyIdentity();
   LOG_DBG("RADIO", "Switched to WiFi mode, heap: %d", ESP.getFreeHeap());
   return true;
 }
@@ -43,6 +48,28 @@ bool RadioManager::ensureBle() {
   }
   LOG_DBG("RADIO", "Switched to BLE mode, heap: %d", ESP.getFreeHeap());
   return true;
+}
+
+void RadioManager::setMacOverride(const uint8_t* mac) {
+  hasMacOverride = mac != nullptr;
+  if (mac) memcpy(overrideMac, mac, 6);
+  if (WiFi.getMode() & WIFI_MODE_STA) applyIdentity();
+}
+
+bool RadioManager::macOverride(uint8_t out[6]) const {
+  if (hasMacOverride) memcpy(out, overrideMac, 6);
+  return hasMacOverride;
+}
+
+void RadioManager::applyIdentity() {
+  uint8_t mac[6];
+  if (hasMacOverride) {
+    memcpy(mac, overrideMac, 6);
+  } else {
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);  // undo an earlier override
+  }
+  if (esp_wifi_set_mac(WIFI_IF_STA, mac) != ESP_OK) LOG_ERR("RADIO", "Cannot set MAC");
+  if (txPower) esp_wifi_set_max_tx_power(txPower);
 }
 
 void RadioManager::shutdown() {

@@ -48,7 +48,7 @@ class PacketMonitorActivity final : public Activity {
   static constexpr unsigned long HOP_INTERVAL_MS = 500;
 
   // PCAP recording
-  enum CaptureMode { CAPTURE_ALL, CAPTURE_EAPOL_ONLY };
+  enum CaptureMode { CAPTURE_ALL, CAPTURE_EAPOL_ONLY, CAPTURE_SAE_ONLY };
   CaptureMode captureMode = CAPTURE_ALL;
   bool pcapRecording = false;
   volatile uint32_t pcapDropped = 0;  // frames lost because the ring buffer was full
@@ -68,5 +68,7 @@ class PacketMonitorActivity final : public Activity {
   void stopPcapRecording();
   void writePcapHeader();
   void writePcapPacket(const CapturedPacket& frame);
+  // WPA3 SAE commit/confirm: an authentication frame with algorithm 3.
+  static bool isSaeAuth(const uint8_t* data, uint16_t len) { return len >= 26 && data[0] == 0xB0 && data[24] == 3 && data[25] == 0; }
   bool isEapolPacket(const uint8_t* data, uint16_t len) const;
 };

@@ -11,6 +11,7 @@
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/DeviceSignatures.h"
 #include "util/RadioManager.h"
 
 // ---------------------------------------------------------------------------
@@ -32,6 +33,20 @@ static void networkMonitorPromiscuousCallback(void* buf, wifi_promiscuous_pkt_ty
   // Frame control byte 0: subtype in upper nibble
   // 0xC0 = management disassociation frame, 0xA0 = management disassociation variant
   const uint8_t frameCtrl = payload[0];
+  if (frameCtrl == 0x80) {
+    // Pineapple-style rogue AP (after Marauder's Pineapple scan): a bare beacon with capability
+    // 0x0001 and nothing after the SSID but the channel tag, or a rogue-AP hardware OUI.
+    const uint16_t len = sig_len - 4;  // FCS
+    if (len < 40) return;
+    const uint16_t capability = payload[34] | (payload[35] << 8);
+    const uint16_t pos = 36 + 2 + payload[37];
+    const bool bare = capability == 0x0001 && pos + 3 <= len && payload[pos] == 3 && payload[pos + 1] == 1 &&
+                      pos + 3 + 2 > len;
+    const bool open = (capability & 0x10) == 0;
+    if (!bare && !signatures::pineappleVendor(payload + 10, open)) return;
+    activeNetworkMonitor->onFrame(payload, sig_len, pkt->rx_ctrl.rssi, static_cast<uint8_t>(pkt->rx_ctrl.channel));
+    return;
+  }
   if (frameCtrl != 0xC0 && frameCtrl != 0xA0) return;
 
   activeNetworkMonitor->onFrame(payload, sig_len, pkt->rx_ctrl.rssi,
@@ -60,7 +75,7 @@ void NetworkMonitorActivity::onFrame(const uint8_t* payload, uint16_t len, int r
   //   [24]  Reason code (body)
   const uint8_t* srcMac  = payload + 10;
   const uint8_t* bssid   = payload + 16;
-  const uint8_t  reason  = (len > 24) ? payload[24] : 0;
+  const uint8_t  reason  = (len > 24 && payload[0] != 0x80) ? payload[24] : 0;
   const uint8_t  ftype   = payload[0];
 
   // Search for an existing event matching source MAC + BSSID
@@ -543,7 +558,9 @@ void NetworkMonitorActivity::renderFrameDetection() {
       renderer.drawText(SMALL_FONT_ID, leftPad, y, "Frame Type", true, EpdFontFamily::BOLD);
       y += 22;
       renderer.drawText(UI_10_FONT_ID, leftPad, y,
-                        (ev.frameType == 0xA0) ? "Disassociation" : "Management Frame");
+                        ev.frameType == 0xA0   ? "Disassociation"
+                        : ev.frameType == 0x80 ? "Beacon: Pineapple-style AP"
+                                               : "Deauthentication");
       y += lineH;
 
       // Reason
@@ -685,9 +702,17 @@ void NetworkMonitorActivity::renderFrameDetection() {
               events[i].targetBssid[4], events[i].targetBssid[5]};
           portEXIT_CRITICAL(&dataMux);
           char buf[48];
-          snprintf(buf, sizeof(buf), "%02X:%02X:%02X > %02X:%02X:%02X",
-                   atkMac[0], atkMac[1], atkMac[2],
-                   tgtBssid[0], tgtBssid[1], tgtBssid[2]);
+          portENTER_CRITICAL(&dataMux);
+          const bool beacon = events[i].frameType == 0x80;
+          portEXIT_CRITICAL(&dataMux);
+          if (beacon) {
+            snprintf(buf, sizeof(buf), "Rogue AP? %02X:%02X:%02X:%02X:%02X:%02X", atkMac[0], atkMac[1], atkMac[2],
+                     atkMac[3], atkMac[4], atkMac[5]);
+          } else {
+            snprintf(buf, sizeof(buf), "%02X:%02X:%02X > %02X:%02X:%02X",
+                     atkMac[0], atkMac[1], atkMac[2],
+                     tgtBssid[0], tgtBssid[1], tgtBssid[2]);
+          }
           return std::string(buf);
         },
         [this](int i) -> std::string {

@@ -61,15 +61,10 @@ void GhostActivity::onEnter() {
     loadConfig();
     lastButtonPress = millis();
 
-    // Read current MAC (no radio bring-up needed — reads eFuse / driver state)
-    uint8_t mac[6];
-    if (esp_wifi_get_mac(WIFI_IF_STA, mac) == ESP_OK) {
-        memcpy(currentMac, mac, 6);
-    } else {
-        // Radio not initialised yet — read from eFuse base address
-        esp_read_mac(currentMac, ESP_MAC_WIFI_STA);
-    }
+    // The MAC apps will use: an active override (rotated or cloned), else the factory MAC.
+    if (!RADIO.macOverride(currentMac)) esp_read_mac(currentMac, ESP_MAC_WIFI_STA);
     updateMacString();
+    RADIO.setTxPower(config.txPower);
 
     state = DASHBOARD;
     requestUpdate();
@@ -96,10 +91,8 @@ void GhostActivity::rotateMac() {
     // Locally administered, unicast
     newMac[0] = (newMac[0] & 0xFC) | 0x02;
 
-    // Only attempt if WiFi radio is actually running
-    if (RADIO.getState() == RadioManager::RadioState::WIFI) {
-        esp_wifi_set_mac(WIFI_IF_STA, newMac);
-    }
+    // Through RadioManager, so every app that starts Wi-Fi uses it (applied now if Wi-Fi runs).
+    RADIO.setMacOverride(newMac);
 
     memcpy(currentMac, newMac, 6);
     updateMacString();
@@ -225,6 +218,7 @@ void GhostActivity::loop() {
                         if (config.txPower <= 8)       config.txPower = 44;
                         else if (config.txPower <= 44) config.txPower = 84;
                         else                           config.txPower = 8;
+                        RADIO.setTxPower(config.txPower);
                         break;
                     case 3:
                         config.probeSuppress = !config.probeSuppress;
@@ -233,6 +227,10 @@ void GhostActivity::loop() {
                         config.deadManEnabled = !config.deadManEnabled;
                         if (config.deadManEnabled) lastButtonPress = millis();
                         break;
+                    case 6:
+                        openClonePicker();
+                        requestUpdate();
+                        return;
                     case 5:
                         // Cycle dead man timer: 5 -> 15 -> 30 -> 60 -> 5 minutes
                         if (config.deadManMinutes <= 5)       config.deadManMinutes = 15;
@@ -246,6 +244,33 @@ void GhostActivity::loop() {
             }
             if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
                 state = DASHBOARD;
+                requestUpdate();
+            }
+            break;
+        }
+
+        case PICK_CLONE: {
+            if (mappedInput.wasReleased(MappedInputManager::Button::Up)) {
+                cloneIndex = (cloneIndex - 1 + cloneCount) % cloneCount;
+                requestUpdate();
+            }
+            if (mappedInput.wasReleased(MappedInputManager::Button::Down)) {
+                cloneIndex = (cloneIndex + 1) % cloneCount;
+                requestUpdate();
+            }
+            if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+                // A cloned MAC replaces rotation; entry 0 goes back to the factory MAC.
+                config.macRotateEnabled = false;
+                macRotationActive = false;
+                RADIO.setMacOverride(cloneIndex == 0 ? nullptr : cloneMacs[cloneIndex]);
+                memcpy(currentMac, cloneMacs[cloneIndex], 6);
+                updateMacString();
+                saveConfig();
+                state = CONFIG_VIEW;
+                requestUpdate();
+            }
+            if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+                state = CONFIG_VIEW;
                 requestUpdate();
             }
             break;
@@ -290,6 +315,7 @@ void GhostActivity::render(RenderLock&&) {
         case CONFIG_VIEW:        renderSettings();     break;
         case CONFIRM_WIPE:    renderConfirmWipe();  break;
         case CONFIRM_RF_KILL: renderConfirmRfKill(); break;
+        case PICK_CLONE:      renderClonePicker();   break;
     }
     renderer.displayBuffer();
 }
@@ -457,6 +483,9 @@ void GhostActivity::renderSettings() const {
     snprintf(labels[5], sizeof(labels[5]), "Dead Man Timer:   %u min",
              static_cast<unsigned>(config.deadManMinutes));
 
+    // 6: Clone MAC
+    snprintf(labels[6], sizeof(labels[6]), "MAC now:  %s", macStr);
+
     // Use drawList with prebuilt strings
     const int contentTop = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing;
     const int listH      = renderer.getScreenHeight() - contentTop - metrics.buttonHintsHeight
@@ -472,6 +501,42 @@ void GhostActivity::renderSettings() const {
 
     const auto btnLabels = mappedInput.mapLabels("Back", "Toggle", "^", "v");
     GUI.drawButtonHints(renderer, btnLabels.btn1, btnLabels.btn2, btnLabels.btn3, btnLabels.btn4);
+}
+
+void GhostActivity::openClonePicker() {
+    cloneCount = 0;
+    esp_read_mac(cloneMacs[0], ESP_MAC_WIFI_STA);
+    snprintf(cloneLabels[0], sizeof(cloneLabels[0]), "Factory MAC (undo)");
+    cloneCount = 1;
+    for (const TargetType type : {TargetType::STA, TargetType::AP}) {
+        Target* sorted[CLONE_MAX];
+        int n = 0;
+        TARGETS.getSorted(type, sorted, CLONE_MAX - cloneCount, n, 0);
+        for (int i = 0; i < n && cloneCount < CLONE_MAX; i++) {
+            memcpy(cloneMacs[cloneCount], sorted[i]->mac, 6);
+            const uint8_t* m = sorted[i]->mac;
+            snprintf(cloneLabels[cloneCount], sizeof(cloneLabels[cloneCount]), "%s %02X:%02X:%02X:%02X:%02X:%02X %.10s",
+                     type == TargetType::STA ? "STA" : "AP ", m[0], m[1], m[2], m[3], m[4], m[5],
+                     type == TargetType::AP ? sorted[i]->ssid : sorted[i]->name);
+            cloneCount++;
+        }
+    }
+    cloneIndex = 0;
+    state = PICK_CLONE;
+}
+
+void GhostActivity::renderClonePicker() const {
+    const auto& metrics = UITheme::getInstance().getMetrics();
+    const int pageWidth = renderer.getScreenWidth();
+    GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, "Clone MAC");
+    const int top = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing;
+    GUI.drawList(renderer, Rect{0, top, pageWidth, renderer.getScreenHeight() - top - metrics.buttonHintsHeight},
+                 cloneCount, cloneIndex, [this](int i) -> std::string { return cloneLabels[i]; });
+    if (cloneCount == 1) {
+        renderer.drawCenteredText(SMALL_FONT_ID, renderer.getScreenHeight() / 2, "Run Full Sweep to collect targets");
+    }
+    const auto labels = mappedInput.mapLabels("Back", "Use", "^", "v");
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
 // ---------------------------------------------------------------------------

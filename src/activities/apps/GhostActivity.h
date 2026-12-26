@@ -23,7 +23,7 @@ public:
     bool preventAutoSleep() override { return true; }
 
 private:
-    enum State { DASHBOARD, CONFIG_VIEW, CONFIRM_WIPE, CONFIRM_RF_KILL };
+    enum State { DASHBOARD, CONFIG_VIEW, CONFIRM_WIPE, CONFIRM_RF_KILL, PICK_CLONE };
 
     State state = DASHBOARD;
     GhostConfig config;
@@ -35,8 +35,18 @@ private:
 
     // Settings
     int settingIndex = 0;
-    static constexpr int SETTING_COUNT = 6;
-    // Settings: MAC Rotate On/Off, Rotate Interval, TX Power, Probe Suppress, Dead Man On/Off, Dead Man Timer
+    static constexpr int SETTING_COUNT = 7;
+    // Settings: MAC Rotate On/Off, Rotate Interval, TX Power, Probe Suppress, Dead Man On/Off, Dead Man Timer,
+    // Clone MAC
+
+    // Clone MAC picker: entry 0 = factory MAC, then cached APs and clients (TargetDB).
+    static constexpr int CLONE_MAX = 24;
+    uint8_t cloneMacs[CLONE_MAX][6] = {};
+    char cloneLabels[CLONE_MAX][40] = {};
+    int cloneCount = 0;
+    int cloneIndex = 0;
+    void openClonePicker();
+    void renderClonePicker() const;
 
     // MAC rotation state
     unsigned long lastMacRotate = 0;

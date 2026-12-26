@@ -26,6 +26,12 @@ class RadioManager {
 
   RadioState getState() const;
 
+  // Identity applied whenever ensureWifi() starts Wi-Fi (Ghost: rotating or cloned MAC, TX power).
+  // nullptr restores the factory MAC. Session only.
+  void setMacOverride(const uint8_t* mac);
+  bool macOverride(uint8_t out[6]) const;
+  void setTxPower(int8_t quarterDbm) { txPower = quarterDbm; }
+
   // RF silence (Automation action): ensureWifi()/ensureBle() refuse until the next restart.
   void setSilenced(bool on) { silenced = on; }
   bool isSilenced() const { return silenced; }
@@ -37,6 +43,10 @@ class RadioManager {
  private:
   RadioManager() = default;
   bool silenced = false;
+  bool hasMacOverride = false;
+  uint8_t overrideMac[6] = {};
+  int8_t txPower = 0;  // 0 = driver default
+  void applyIdentity();
 
   void deinitWifi();
   void deinitBle();

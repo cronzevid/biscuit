@@ -46,7 +46,11 @@ class HostScannerActivity final : public Activity {
 
   void startHostScan();
   void scanNextHost();
-  void startPortScan(int hostIndex);
+  // Full scan: every port 1..1024 with a short timeout (closed LAN ports answer at once).
+  static constexpr int FULL_SCAN_LAST_PORT = 1024;
+  bool fullPortScan = false;
+  int portTotal() const { return fullPortScan ? FULL_SCAN_LAST_PORT : NUM_PORTS; }
+  void startPortScan(int hostIndex, bool full = false);
   void scanNextPort();
   void saveToCsv();
   std::string ipToString(uint32_t ip) const;

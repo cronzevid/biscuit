@@ -249,6 +249,14 @@ void TargetDB::loadFromSD() {
 
     Target t;
     while (file.read(&t, sizeof(Target)) == static_cast<int>(sizeof(Target))) {
+        // The file is raw structs from the card: terminate strings and bound counts before use.
+        t.ssid[sizeof(t.ssid) - 1] = '\0';
+        t.name[sizeof(t.name) - 1] = '\0';
+        t.vendor[sizeof(t.vendor) - 1] = '\0';
+        t.os[sizeof(t.os) - 1] = '\0';
+        for (auto& probe : t.probes) probe[sizeof(probe) - 1] = '\0';
+        if (t.probeCount > 5) t.probeCount = 5;
+        if (static_cast<uint8_t>(t.type) > static_cast<uint8_t>(TargetType::BLE)) continue;
         if (cacheCount >= MAX_CACHE) {
             evictOldest();
         }

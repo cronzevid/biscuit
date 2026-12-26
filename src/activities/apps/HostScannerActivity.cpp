@@ -168,7 +168,8 @@ void HostScannerActivity::scanNextHost() {
   arpPending = true;
 }
 
-void HostScannerActivity::startPortScan(int hostIndex) {
+void HostScannerActivity::startPortScan(int hostIndex, const bool full) {
+  fullPortScan = full;
   selectedHost = hostIndex;
   portScanProgress = 0;
   {
@@ -179,26 +180,25 @@ void HostScannerActivity::startPortScan(int hostIndex) {
 }
 
 void HostScannerActivity::scanNextPort() {
-  if (portScanProgress >= NUM_PORTS) {
+  if (portScanProgress >= portTotal()) {
     state = PORT_RESULTS;
     requestUpdate();
     return;
   }
 
-  uint16_t port = COMMON_PORTS[portScanProgress];
+  const uint16_t port = fullPortScan ? static_cast<uint16_t>(portScanProgress + 1) : COMMON_PORTS[portScanProgress];
   portScanProgress++;
 
   WiFiClient client;
-  client.setTimeout(1000);
   IPAddress addr(hosts[selectedHost].ip);
 
-  if (client.connect(addr, port)) {
+  if (client.connect(addr, port, fullPortScan ? 300 : 1000)) {
     client.stop();
     RenderLock lock;  // hosts[].openPorts is read by render()
     hosts[selectedHost].openPorts.push_back(port);
   }
 
-  requestUpdate();
+  if (!fullPortScan || portScanProgress % 16 == 0) requestUpdate();
 }
 
 void HostScannerActivity::saveToCsv() {
@@ -280,11 +280,14 @@ void HostScannerActivity::loop() {
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     if (mappedInput.getHeldTime() >= 500) {
-      saveToCsv();
+      if (!hosts.empty()) startPortScan(selectorIndex, /*full=*/true);
     } else if (!hosts.empty()) {
       startPortScan(selectorIndex);
     }
     requestUpdate();
+  }
+  if (mappedInput.wasReleased(MappedInputManager::Button::Right) && !hosts.empty()) {
+    saveToCsv();
   }
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
@@ -323,7 +326,7 @@ void HostScannerActivity::render(RenderLock&&) {
     std::string ip = ipToString(hosts[selectedHost].ip);
     renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 - 40, ip.c_str(), true, EpdFontFamily::BOLD);
     std::string progress =
-        "Port " + std::to_string(portScanProgress) + "/" + std::to_string(NUM_PORTS);
+        "Port " + std::to_string(portScanProgress) + "/" + std::to_string(portTotal());
     renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2, progress.c_str());
     std::string open = std::to_string(hosts[selectedHost].openPorts.size()) + " open";
     renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2 + 40, open.c_str());
@@ -375,7 +378,7 @@ void HostScannerActivity::render(RenderLock&&) {
         });
   }
 
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), "", "");
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), "Ports (hold: 1-1024)", "", hosts.empty() ? "" : "Save");
   GUI.drawButtonHints(renderer, labels.btn1, "Hold: CSV", labels.btn3, labels.btn4);
   renderer.displayBuffer();
 }
