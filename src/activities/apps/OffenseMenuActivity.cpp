@@ -20,7 +20,6 @@
 #include "SignalTriangulationActivity.h"
 
 // --- Operations sub-tile activities ---
-#include "WifiTestActivity.h"
 #include "CaptivePortalActivity.h"
 #include "BleSpamActivity.h"
 #include "BleKeyboardActivity.h"
@@ -168,8 +167,6 @@ void OffenseMenuActivity::openSubTile(int index) {
             // ── OPERATIONS — broadcast + testing tools ──
             std::vector<AppCategoryActivity::AppEntry> e = {
                 AppCategoryActivity::SectionHeader("WIRELESS"),
-                {"Deauther", "Targeted disassociation testing", UIIcon::Wifi,
-                 [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<WifiTestActivity>(r, m); }},
                 {tr(STR_CAPTIVE_PORTAL), "Network portal for testing", UIIcon::Hotspot,
                  [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<CaptivePortalActivity>(r, m); }},
                 {"Beacon Flood", "Broadcast 30 random SSIDs", UIIcon::Wifi,
