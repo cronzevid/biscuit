@@ -31,6 +31,7 @@
 #include "SudokuActivity.h"
 #include "TetrisActivity.h"
 #include "SdFileBrowserActivity.h"
+#include "SpectrumActivity.h"
 #include "UnitConverterActivity.h"
 #include "VoronoiActivity.h"
 #include "WifiConnectActivity.h"
@@ -171,6 +172,7 @@ void AppsMenuActivity::loop() {
                 {"BLE Proximity", "Track BLE device RSSI", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<BleProximityActivity>(r, m); }},
                 {"WiFi Heat Map", "RSSI mapping walkabout", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<WifiHeatMapActivity>(r, m); }},
                 {"Signal Locator", "Estimate AP position via RSSI", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SignalTriangulationActivity>(r, m); }},
+                {"Spectrum (SDR)", "2.4 GHz spectrum, waterfall, locator", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SpectrumActivity>(r, m); }},
                 {"Deauth Detector", "Monitor deauth frame spikes", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<DeauthDetectorActivity>(r, m); }},
             };
             app = std::make_unique<AppCategoryActivity>(renderer, mappedInput, "Recon", std::move(e), true, 0);
@@ -382,6 +384,7 @@ void AppsMenuActivity::loop() {
               {"BLE Proximity", "Track BLE device RSSI", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<BleProximityActivity>(r, m); }},
               {"WiFi Heat Map", "RSSI mapping walkabout", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<WifiHeatMapActivity>(r, m); }},
               {"Signal Locator", "Estimate AP position via RSSI", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SignalTriangulationActivity>(r, m); }},
+              {"Spectrum (SDR)", "2.4 GHz spectrum, waterfall, locator", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SpectrumActivity>(r, m); }},
               {"Deauth Detector", "Monitor deauth frame spikes", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<DeauthDetectorActivity>(r, m); }},
           };
           app = std::make_unique<AppCategoryActivity>(renderer, mappedInput, "Recon", std::move(e), true, 0);

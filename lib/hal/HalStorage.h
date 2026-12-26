@@ -24,6 +24,8 @@ class HalStorage {
   HalStorage();
   bool begin();
   bool ready() const;  // biscuit: SD mounted (task manager / background status)
+  // biscuit: run fn while holding the storage lock, so no SD transfer (and its DMA) can run meanwhile.
+  void runLocked(void (*fn)(void*), void* arg);
   // Stop the SD card for deep sleep: unmount, stop the SDMMC host, and release
   // the bus pads (no-op on SPI boards). Call only after all file users have
   // stopped; open HalFiles become invalid. A deep-sleep wake resets the MCU and

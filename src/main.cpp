@@ -53,6 +53,7 @@
 #include "SdCardFontSystem.h"
 #include "WifiCredentialStore.h"
 #include "activities/apps/SecurityPinActivity.h"
+#include "activities/apps/SpectrumActivity.h"
 #include "util/AutomationService.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
@@ -147,7 +148,8 @@ constexpr uint32_t SILENT_REBOOT_TARGET_HOME = 0;
 constexpr uint32_t SILENT_REBOOT_TARGET_READER = 1;
 constexpr uint32_t SILENT_REBOOT_TARGET_SETTINGS = 2;
 constexpr uint32_t SILENT_REBOOT_TARGET_JOIN_NETWORK = 3;
-constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_JOIN_NETWORK;
+constexpr uint32_t SILENT_REBOOT_TARGET_SPECTRUM = 4;  // biscuit SDR app, on an unfragmented heap
+constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_SPECTRUM;
 constexpr uint32_t SILENT_REBOOT_LIGHT_ON = 1U << 0;
 constexpr uint32_t SILENT_REBOOT_SUPPRESS_POWER = 1U << 1;
 
@@ -214,6 +216,8 @@ void silentRestart() { silentRestartTo(SILENT_REBOOT_TARGET_HOME, "home"); }
 void silentRestartToReader() { silentRestartTo(SILENT_REBOOT_TARGET_READER, "reader"); }
 
 void silentRestartToSettings() { silentRestartTo(SILENT_REBOOT_TARGET_SETTINGS, "settings"); }
+
+void silentRestartToSpectrum() { silentRestartTo(SILENT_REBOOT_TARGET_SPECTRUM, "spectrum"); }
 
 void silentRestartToJoinNetwork() {
   if (deepSleepInProgress) return;
@@ -953,6 +957,11 @@ void setup() {
     // Rebooted on the way *into* File Transfer > Join Network for a fresh heap;
     // resume that flow directly instead of landing on home.
     activityManager.goToJoinNetwork();
+#if CONFIG_IDF_TARGET_ESP32C3
+  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_SPECTRUM) {
+    activityManager.replaceActivity(
+        std::make_unique<SpectrumActivity>(renderer, mappedInputManager, /*afterRestart=*/true));
+#endif
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_SETTINGS) {
     // Back out of the WiFi rows and the user is where they left off, not on Home.
     activityManager.goToSettings(SettingsSection::Network);
