@@ -71,7 +71,8 @@ void WifiHeatMapActivity::stopLogging() {
 
 void WifiHeatMapActivity::processScanResults() {
   int16_t result = WiFi.scanComplete();
-  if (result == WIFI_SCAN_RUNNING) return;
+  // < 0: still running (-1) or no scan pending (-2, e.g. right after scanDelete()).
+  if (result < 0) return;
 
   currentCount = 0;
 

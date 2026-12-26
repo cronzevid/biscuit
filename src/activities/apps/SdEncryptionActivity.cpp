@@ -40,16 +40,19 @@ void SdEncryptionActivity::computeVerifyHash(const uint8_t key[32], uint8_t out[
   memset(buf, 0, sizeof(buf));
 }
 
-void SdEncryptionActivity::saveVerifyToken(const uint8_t key[32]) {
+bool SdEncryptionActivity::saveVerifyToken(const uint8_t key[32]) {
   uint8_t token[32];
   computeVerifyHash(key, token);
   Storage.mkdir(BISCUIT_DIR);
+  bool ok = false;
   auto f = Storage.open(VERIFY_PATH, O_WRITE | O_CREAT | O_TRUNC);
   if (f) {
-    f.write(token, 32);
+    ok = f.write(token, 32) == 32;
+    f.flush();
     f.close();
   }
   memset(token, 0, sizeof(token));
+  return ok;
 }
 
 bool SdEncryptionActivity::verifyPin(const uint8_t key[32]) const {
@@ -242,9 +245,13 @@ bool SdEncryptionActivity::encryptFile(const char* path, const uint8_t key[32]) 
     return false;
   }
 
-  // --- Atomically replace: delete original, rename temp → .benc (ENC-002) ---
+  // Publish first, then drop the original: a failed rename (FAT refuses an existing target)
+  // must leave the plaintext in place rather than only a stray .tmp.
+  if (Storage.exists(outPath) || !Storage.rename(tmpPath, outPath)) {
+    Storage.remove(tmpPath);
+    return false;
+  }
   Storage.remove(path);
-  Storage.rename(tmpPath, outPath);
   return true;
 }
 
@@ -376,15 +383,33 @@ bool SdEncryptionActivity::decryptFile(const char* path, const uint8_t key[32]) 
     return false;
   }
 
-  // --- Atomically replace: delete .benc, rename temp → original (ENC-002) ---
+  // Publish first, then drop the .benc. If a plaintext file of that name was created after
+  // encryption (e.g. a new totp.dat), keep both and report the file instead of overwriting.
+  if (Storage.exists(outPath) || !Storage.rename(tmpPath, outPath)) {
+    Storage.remove(tmpPath);
+    return false;
+  }
   Storage.remove(path);
-  Storage.rename(tmpPath, outPath);
   return true;
 }
 
 bool SdEncryptionActivity::encryptAll(const uint8_t key[32]) {
   processedFiles = 0;
   hadError = false;
+
+  // Files already encrypted under one PIN must never get a token for another: that would
+  // make them undecryptable. The token is written before any file is touched.
+  if (Storage.exists(VERIFY_PATH)) {
+    if (!verifyPin(key)) {
+      snprintf(errorMsg, sizeof(errorMsg), "Wrong PIN");
+      hadError = true;
+      return false;
+    }
+  } else if (!saveVerifyToken(key)) {
+    snprintf(errorMsg, sizeof(errorMsg), "Cannot write PIN token");
+    hadError = true;
+    return false;
+  }
 
   HalFile dir = Storage.open(BISCUIT_DIR);
   if (!dir) {
@@ -427,8 +452,6 @@ bool SdEncryptionActivity::encryptAll(const uint8_t key[32]) {
     requestUpdate();  // refresh progress display
   }
 
-  // Save verification token so we can check the PIN before decryption
-  saveVerifyToken(key);
   return !hadError;
 }
 
@@ -522,12 +545,33 @@ void SdEncryptionActivity::launchChangePinPhase2() {
 
         uint8_t newKey[KEY_LEN];
         deriveKey(newPin.c_str(), newKey);
-        saveVerifyToken(newKey);
+        const bool saved = saveVerifyToken(newKey);
         memset(newKey, 0, sizeof(newKey));
         memset(oldKey, 0, sizeof(oldKey));
 
-        showMessage("PIN changed");
+        showMessage(saved ? "PIN changed" : "Cannot write PIN token");
       });
+}
+
+void SdEncryptionActivity::runOperation(const bool encrypt, const std::string& pin) {
+  uint8_t key[KEY_LEN];
+  deriveKey(pin.c_str(), key);
+
+  state = PROCESSING;
+  hadError = false;
+  errorMsg[0] = '\0';
+  lastOpEncrypt = encrypt;
+  requestUpdate();
+
+  if (encrypt) {
+    encryptAll(key);
+  } else {
+    decryptAll(key);
+  }
+  memset(key, 0, sizeof(key));
+
+  state = DONE;
+  requestUpdate();
 }
 
 // ---------------------------------------------------------------------------
@@ -627,35 +671,25 @@ void SdEncryptionActivity::loop() {
           std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, "Enter PIN", "", 32, InputType::Password),
           [this, captured](const ActivityResult& result) {
             if (result.isCancelled) return;
-            const auto& pin = std::get<KeyboardResult>(result.data).text;
+            const std::string pin = std::get<KeyboardResult>(result.data).text;
             if (pin.empty()) return;
 
-            // Derive key on heap-friendly stack (256 bit = 32 bytes)
-            uint8_t key[KEY_LEN];
-            deriveKey(pin.c_str(), key);
-
-            state = PROCESSING;
-            hadError = false;
-            errorMsg[0] = '\0';
-            requestUpdate();
-
-            bool ok = false;
-            if (captured == 0) {
-              // Encrypt
-              lastOpEncrypt = true;
-              ok = encryptAll(key);
-            } else {
-              // Decrypt
-              lastOpEncrypt = false;
-              ok = decryptAll(key);
+            // First encryption sets the PIN: a masked typo here would lock the files for good.
+            if (captured == 0 && !Storage.exists(VERIFY_PATH)) {
+              startActivityForResult(
+                  std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, "Repeat PIN", "", 32,
+                                                          InputType::Password),
+                  [this, pin](const ActivityResult& again) {
+                    if (again.isCancelled) return;
+                    if (std::get<KeyboardResult>(again.data).text != pin) {
+                      showMessage("PINs do not match");
+                      return;
+                    }
+                    runOperation(true, pin);
+                  });
+              return;
             }
-            (void)ok;
-
-            // Wipe key from stack immediately
-            memset(key, 0, sizeof(key));
-
-            state = DONE;
-            requestUpdate();
+            runOperation(captured == 0, pin);
           });
     }
     return;

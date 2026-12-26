@@ -80,9 +80,9 @@ float TransitAlertActivity::calcMatch(int idx, const uint8_t bssids[][6], int co
   for (int i = 0; i < s.apCount; i++)
     for (int j = 0; j < count; j++)
       if (memcmp(s.bssids[i], bssids[j], 6) == 0) { matched++; break; }
-  int unionCount = s.apCount + count - matched;
-  if (unionCount <= 0) return 0.0f;
-  return (float)matched / (float)unionCount * 100.0f;
+  // Share of the stop's saved APs seen now. Dividing by the union made busy places (many
+  // visible APs) score far below the threshold even at the exact stop.
+  return (float)matched / (float)s.apCount * 100.0f;
 }
 
 void TransitAlertActivity::doScan() {

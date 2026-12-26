@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 #include "activities/Activity.h"
 
 class SdEncryptionActivity final : public Activity {
@@ -57,7 +58,7 @@ class SdEncryptionActivity final : public Activity {
   static void computeVerifyHash(const uint8_t key[32], uint8_t out[32]);
 
   // Save / check the verification token on SD
-  void saveVerifyToken(const uint8_t key[32]);
+  bool saveVerifyToken(const uint8_t key[32]);
   bool verifyPin(const uint8_t key[32]) const;
 
   // Returns true if the file extension is eligible for encryption
@@ -90,4 +91,5 @@ class SdEncryptionActivity final : public Activity {
 
   // Internal: launch the "Enter new PIN" keyboard for phase 2 of Change PIN
   void launchChangePinPhase2();
+  void runOperation(bool encrypt, const std::string& pin);
 };

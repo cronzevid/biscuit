@@ -49,10 +49,15 @@ void BreadcrumbTrailActivity::doScan(Crumb& out) {
   // Collect all APs with RSSI and pick top 5
   static ApSig buf[32];
   int total = (n > 32) ? 32 : n;
+  int kept = 0;
   for (int i = 0; i < total; i++) {
-    memcpy(buf[i].bssid, WiFi.BSSID(i), 6);
-    buf[i].rssi = (int8_t)WiFi.RSSI(i);
+    const uint8_t* bssid = WiFi.BSSID(i);
+    if (!bssid) continue;
+    memcpy(buf[kept].bssid, bssid, 6);
+    buf[kept].rssi = (int8_t)WiFi.RSSI(i);
+    kept++;
   }
+  total = kept;
   // Bubble-sort descending by RSSI (small count, stack only)
   for (int i = 0; i < total - 1; i++)
     for (int j = i + 1; j < total; j++)

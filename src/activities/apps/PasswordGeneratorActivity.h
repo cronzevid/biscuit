@@ -14,6 +14,7 @@ class PasswordGeneratorActivity final : public Activity {
 
  private:
   enum State { GENERATING, ENTER_SITE, ENTER_USERNAME, SAVED };
+  bool saveOk = true;  // SAVED screen: store full (50) or SD write failed
 
   State state = GENERATING;
   int passwordLength = 16;

@@ -156,7 +156,10 @@ void BleContactExchangeActivity::pollScanResults() {
       }
     }
     if (!found) {
-      received.push_back(c);
+      {
+        RenderLock lock;  // render() iterates received; push_back can reallocate
+        received.push_back(c);
+      }
       requestUpdate();
     }
   }

@@ -138,11 +138,25 @@ void SudokuActivity::loop() {
   // Confirm: cycle number (0->1->2->...->9->0) on non-fixed cells
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     if (!fixed[cursorY][cursorX]) {
+      // Full and conflict-free: solve() alone accepts any full board, even a wrong one.
+      const auto boardSolved = [this](uint8_t b[9][9]) {
+        for (int r = 0; r < 9; r++) {
+          for (int c = 0; c < 9; c++) {
+            const uint8_t v = b[r][c];
+            if (v == 0) return false;
+            b[r][c] = 0;
+            const bool ok = isValid(b, r, c, v);
+            b[r][c] = v;
+            if (!ok) return false;
+          }
+        }
+        return true;
+      };
       if (mappedInput.getHeldTime() >= 500) {
         // Long press: auto-solve
         uint8_t copy[9][9];
         memcpy(copy, board, sizeof(board));
-        if (solve(copy)) {
+        if (solve(copy) && boardSolved(copy)) {
           memcpy(board, copy, sizeof(board));
           state = SOLVED;
         } else {
@@ -150,6 +164,7 @@ void SudokuActivity::loop() {
         }
       } else {
         board[cursorY][cursorX] = (board[cursorY][cursorX] % 9) + 1;
+        if (boardSolved(board)) state = SOLVED;
       }
       moved = true;
     }

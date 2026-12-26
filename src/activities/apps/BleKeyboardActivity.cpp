@@ -96,6 +96,10 @@ void BleKeyboardActivity::onEnter() {
 void BleKeyboardActivity::onExit() {
   Activity::onExit();
   stopAdvertising();
+  delete pHid;  // created once per visit in startAdvertising(); the server goes with the BLE stack
+  pHid = nullptr;
+  pInputChar = nullptr;
+  pServer = nullptr;
   RADIO.shutdown();
 }
 
@@ -166,6 +170,11 @@ void BleKeyboardActivity::loadScriptContent(const std::string& path) {
 }
 
 void BleKeyboardActivity::startAdvertising() {
+  // Re-entering ADVERTISING reuses the HID service instead of leaking a new one each time.
+  if (pServer && pHid) {
+    pServer->getAdvertising()->start();
+    return;
+  }
   pServer = BLEDevice::createServer();
   if (!serverCallbacks) serverCallbacks = std::make_unique<ServerCallbacks>(*this);
   pServer->setCallbacks(serverCallbacks.get());

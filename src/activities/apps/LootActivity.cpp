@@ -226,7 +226,10 @@ void LootActivity::loadCredentials() {
 }
 
 void LootActivity::loadFileDetail(int index) {
-    if (index < 0 || index >= fileCount) {
+    // Credentials index creds[], everything else the file list. Callers load the detail
+    // before switching to ITEM_DETAIL, so the category alone decides.
+    const int count = (listCategory == CREDENTIALS) ? credCount : fileCount;
+    if (index < 0 || index >= count) {
         snprintf(detailBuf, sizeof(detailBuf), "(no file selected)");
         return;
     }
@@ -234,7 +237,7 @@ void LootActivity::loadFileDetail(int index) {
     detailScroll = 0;
     detailAction = VIEW;
 
-    if (state == ITEM_DETAIL && listCategory == CREDENTIALS) {
+    if (listCategory == CREDENTIALS) {
         // Credential detail — show full entry
         if (index < credCount) {
             const Credential& cr = creds[index];

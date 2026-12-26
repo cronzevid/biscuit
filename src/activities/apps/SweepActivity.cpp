@@ -164,8 +164,9 @@ void SweepActivity::scanBleThreats() {
         if (mfLen >= 2) {
           uint16_t companyId = mf[0] | (static_cast<uint16_t>(mf[1]) << 8);
 
-          // Apple Find My / AirTag: company 0x004C, length > 4
-          if (companyId == 0x004C && mfLen > 4) {
+          // Apple Find My / AirTag: company 0x004C with the offline-finding type 0x12. Other
+          // Apple adverts (iPhone, AirPods, Mac) carry other types and are not trackers.
+          if (companyId == 0x004C && mfLen > 4 && mf[2] == 0x12) {
             isTracker = true;
             trackerLabel = (mfLen >= 5 && mf[2] == 0x12 && mf[3] == 0x19)
                                ? "AirTag"

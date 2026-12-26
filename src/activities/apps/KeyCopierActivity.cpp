@@ -388,8 +388,9 @@ void KeyCopierActivity::loadKey() {
       if (val < kt().minDepth) val = kt().minDepth;
       if (val > kt().maxDepth) val = kt().maxDepth;
       cuts[ci++] = val;
+    } else if (*p && *p != '\n') {
+      p++;  // any separator ('-', ' ', '\r' from a PC-edited file): never spin on it
     }
-    if (*p == '-') p++;
   }
 }
 

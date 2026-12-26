@@ -5,6 +5,9 @@
 #include <Logging.h>
 #include <esp_random.h>
 
+#include <memory>
+#include <new>
+
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -59,25 +62,31 @@ int QuickWipeActivity::wipeDirectory(const char* path) {
   static constexpr int BATCH = 16;
   static constexpr int NAME_LEN = 256;
 
+  // The name batch lives on the heap: this function recurses per subfolder, and 4 KB of
+  // names per level overflowed the 8 KB loop-task stack at the first nested folder.
+  std::unique_ptr<char[]> nameStore(new (std::nothrow) char[BATCH * NAME_LEN]);
+  if (!nameStore) {
+    dir.close();
+    return 0;
+  }
+  auto names = [&nameStore](const int i) { return nameStore.get() + i * NAME_LEN; };
+
   bool done = false;
   while (!done) {
     // Collect up to BATCH entries
-    char names[BATCH][NAME_LEN];
     bool isDir[BATCH];
     uint32_t sizes[BATCH];
     int batchCount = 0;
 
     HalFile entry;
     while (batchCount < BATCH && (entry = dir.openNextFile())) {
-      char nameBuf[NAME_LEN];
-      entry.getName(nameBuf, sizeof(nameBuf));
+      char* nameBuf = names(batchCount);
+      entry.getName(nameBuf, NAME_LEN);
       // Skip hidden / system entries
       if (nameBuf[0] == '\0' || nameBuf[0] == '.') {
         entry.close();
         continue;
       }
-      // Copy into batch
-      snprintf(names[batchCount], NAME_LEN, "%s", nameBuf);
       isDir[batchCount] = entry.isDirectory();
       sizes[batchCount] = isDir[batchCount] ? 0 : static_cast<uint32_t>(entry.size());
       batchCount++;
@@ -90,14 +99,14 @@ int QuickWipeActivity::wipeDirectory(const char* path) {
     dir.close();
 
     // Process collected entries
-    char fullPath[512];
+    char fullPath[300];
     for (int i = 0; i < batchCount; i++) {
       // Build full path — avoid std::string to minimize heap churn
       int pathLen = static_cast<int>(__builtin_strlen(path));
       if (pathLen > 0 && path[pathLen - 1] == '/') {
-        snprintf(fullPath, sizeof(fullPath), "%s%s", path, names[i]);
+        snprintf(fullPath, sizeof(fullPath), "%s%s", path, names(i));
       } else {
-        snprintf(fullPath, sizeof(fullPath), "%s/%s", path, names[i]);
+        snprintf(fullPath, sizeof(fullPath), "%s/%s", path, names(i));
       }
 
       if (isDir[i]) {
@@ -151,11 +160,11 @@ void QuickWipeActivity::startWipe() {
 
   // Perform wipe synchronously (blocking) — this runs in the loop() FreeRTOS task.
   // E-ink already shows "Wiping..." from the previous render frame.
+  // Only what the confirm screen names: /biscuit. Settings, Wi-Fi and reading data in
+  // /.crosspoint go only in the duress wipe (performWipe).
   filesDeleted = wipeDirectory("/biscuit");
-  filesDeleted += wipeDirectory("/.crosspoint");
-  // Recreate directories so the device stays functional
+  // Recreate the directory so the device stays functional
   Storage.mkdir("/biscuit");
-  Storage.mkdir("/.crosspoint");
 
   state = DONE;
   requestUpdate();

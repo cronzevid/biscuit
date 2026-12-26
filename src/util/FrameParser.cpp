@@ -246,7 +246,8 @@ void FrameParser::processPacket(const CapturedPacket& pkt) {
             client.rssi      = pkt.rssi;
             client.lastSeen  = now;
             client.firstSeen = now;
-            TARGETS.addOrUpdate(client);
+            // Broadcast/multicast destinations (ARP, mDNS: FF:FF.., 01:00:5E.., 33:33..) are not stations.
+            if (!(client.mac[0] & 0x01)) TARGETS.addOrUpdate(client);
         }
     }
     // EAPOL frames are handled separately by FireActivity's capture callback.

@@ -78,23 +78,22 @@ void MinesweeperActivity::reveal(int x, int y) {
   struct Cell { int8_t x, y; };
   Cell stack[MAX_CELLS];
   int top = 0;
+  // Cells are marked revealed when pushed, so each is pushed at most once and the stack never
+  // exceeds the grid (pushing all 8 neighbours unchecked overflowed it in open areas).
+  grid[x][y] |= REVEALED;
   stack[top++] = {static_cast<int8_t>(x), static_cast<int8_t>(y)};
 
   while (top > 0) {
     Cell c = stack[--top];
-    if (c.x < 0 || c.x >= cols || c.y < 0 || c.y >= rows) continue;
-    if (isRevealed(c.x, c.y) || isFlagged(c.x, c.y)) continue;
-
-    grid[c.x][c.y] |= REVEALED;
-
-    if (getCellValue(c.x, c.y) == 0) {
-      for (int dx = -1; dx <= 1; dx++) {
-        for (int dy = -1; dy <= 1; dy++) {
-          if (dx == 0 && dy == 0) continue;
-          if (top < MAX_CELLS) {
-            stack[top++] = {static_cast<int8_t>(c.x + dx), static_cast<int8_t>(c.y + dy)};
-          }
-        }
+    if (getCellValue(c.x, c.y) != 0) continue;
+    for (int dx = -1; dx <= 1; dx++) {
+      for (int dy = -1; dy <= 1; dy++) {
+        const int nx = c.x + dx;
+        const int ny = c.y + dy;
+        if ((dx == 0 && dy == 0) || nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+        if (isRevealed(nx, ny) || isFlagged(nx, ny) || top >= MAX_CELLS) continue;
+        grid[nx][ny] |= REVEALED;
+        stack[top++] = {static_cast<int8_t>(nx), static_cast<int8_t>(ny)};
       }
     }
   }

@@ -52,8 +52,11 @@ void HostScannerActivity::startHostScan() {
   uint32_t localIp = WiFi.localIP();
   uint32_t mask = WiFi.subnetMask();
   uint32_t network = localIp & mask;
-  scanTotal = (~mask & 0xFF) - 1;  // Number of host addresses
-  if (scanTotal > 254) scanTotal = 254;
+  // IPAddress keeps network byte order in a little-endian uint32_t, so the host part is the
+  // high byte; swap to count host addresses (a /24 gives 254).
+  const uint32_t hostCount = __builtin_bswap32(~mask);
+  scanTotal = hostCount > 255 ? 254 : static_cast<int>(hostCount) - 1;
+  if (scanTotal < 0) scanTotal = 0;
 }
 
 void HostScannerActivity::scanNextHost() {
@@ -67,7 +70,8 @@ void HostScannerActivity::scanNextHost() {
   uint32_t localIp = WiFi.localIP();
   uint32_t mask = WiFi.subnetMask();
   uint32_t network = localIp & mask;
-  uint32_t targetIp = network | (scanProgress & 0xFF);
+  // Host number goes into the last octet, i.e. the high byte (network byte order).
+  uint32_t targetIp = network | __builtin_bswap32(static_cast<uint32_t>(scanProgress));
 
   // Skip own IP
   if (targetIp == localIp) return;

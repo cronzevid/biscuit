@@ -81,7 +81,7 @@ void PasswordGeneratorActivity::loop() {
                     return;
                   }
                   username = std::get<KeyboardResult>(result2.data).text;
-                  PASSWORD_STORE.addEntry(site, username, generatedPassword);
+                  saveOk = PASSWORD_STORE.addEntry(site, username, generatedPassword);
                   state = SAVED;
                   requestUpdate();
                 });
@@ -104,7 +104,8 @@ void PasswordGeneratorActivity::render(RenderLock&&) {
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, tr(STR_GENERATE_PASSWORD));
 
   if (state == SAVED) {
-    renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2, tr(STR_SAVED), true, EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_10_FONT_ID, pageHeight / 2, saveOk ? tr(STR_SAVED) : "Not saved (store full or SD error)", true,
+                              EpdFontFamily::BOLD);
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();

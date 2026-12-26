@@ -109,6 +109,26 @@ void MeshChatActivity::onDataRecv(const esp_now_recv_info_t* recvInfo, const uin
   uint8_t frameType = data[0];
 
   if (frameType == FRAME_CHAT) {
+    // Our own message relayed back by a neighbour: already shown as outgoing.
+    if (memcmp(data + 1, activeInstance->localMac, 6) == 0) return;
+
+    // Dedup on (origin MAC + first 8 text bytes) before display, not only before relay:
+    // with relay mode on anywhere in the mesh the same frame arrives several times.
+    uint8_t textPad[8] = {};
+    memcpy(textPad, data + 23, (len - 23 >= 8) ? 8 : len - 23);
+    const uint32_t h = computeFrameHash(data + 1, textPad);
+    bool duplicate = false;
+    portENTER_CRITICAL(&activeInstance->relayMux);
+    for (int i = 0; i < DEDUP_RING_SIZE; i++) {
+      if (activeInstance->recentHashes[i] == h) { duplicate = true; break; }
+    }
+    if (!duplicate) {
+      activeInstance->recentHashes[activeInstance->dedupHead] = h;
+      activeInstance->dedupHead = (activeInstance->dedupHead + 1) % DEDUP_RING_SIZE;
+    }
+    portEXIT_CRITICAL(&activeInstance->relayMux);
+    if (duplicate) return;
+
     char senderName[16] = {};
     char text[200] = {};
     memcpy(senderName, data + 7, 15);
@@ -122,41 +142,25 @@ void MeshChatActivity::onDataRecv(const esp_now_recv_info_t* recvInfo, const uin
     // MESH-002: do not call requestUpdate() from WiFi-task context; set flag instead
     activeInstance->pendingRender = true;
 
-    // MESH-003 + MESH-004: relay with TTL, dedup, and safe out-of-callback send
+    // MESH-003 + MESH-004: relay with TTL and safe out-of-callback send
     if (activeInstance->relayMode) {
-      // Only relay frames not originated by us
-      if (memcmp(data + 1, activeInstance->localMac, 6) != 0) {
-        // MESH-003: read hop count — byte at offset 223 (only present in full frames)
-        uint8_t hops = (len >= FRAME_CHAT_SIZE) ? data[FRAME_CHAT_SIZE - 1] : 0;
-        if (hops < MAX_RELAY_HOPS) {
-          // MESH-003: dedup — compute hash of (sender MAC + first 8 bytes of text)
-          uint8_t textPad[8] = {};
-          memcpy(textPad, data + 23, (len - 23 >= 8) ? 8 : len - 23);
-          uint32_t h = computeFrameHash(data + 1, textPad);
-
-          bool duplicate = false;
-          portENTER_CRITICAL(&activeInstance->relayMux);
-          for (int i = 0; i < DEDUP_RING_SIZE; i++) {
-            if (activeInstance->recentHashes[i] == h) { duplicate = true; break; }
-          }
-          if (!duplicate && activeInstance->relayCount < RELAY_QUEUE_SIZE) {
-            // Store hash in dedup ring
-            activeInstance->recentHashes[activeInstance->dedupHead] = h;
-            activeInstance->dedupHead = (activeInstance->dedupHead + 1) % DEDUP_RING_SIZE;
-
-            // MESH-004: queue the relay frame (copy + increment hop count)
-            int slot = (activeInstance->relayHead + activeInstance->relayCount) % RELAY_QUEUE_SIZE;
-            // Zero the slot first so any bytes beyond len are clean, then copy
-            memset(activeInstance->relayQueue[slot], 0, FRAME_CHAT_SIZE);
-            int copyLen = (len < FRAME_CHAT_SIZE) ? len : FRAME_CHAT_SIZE;
-            memcpy(activeInstance->relayQueue[slot], data, copyLen);
-            // Ensure the frame is exactly FRAME_CHAT_SIZE bytes and bump hop count
-            activeInstance->relayQueue[slot][FRAME_CHAT_SIZE - 1] = hops + 1;
-            activeInstance->relayLen[slot] = FRAME_CHAT_SIZE;
-            activeInstance->relayCount = activeInstance->relayCount + 1;
-          }
-          portEXIT_CRITICAL(&activeInstance->relayMux);
+      // MESH-003: read hop count — byte at offset 223 (only present in full frames)
+      uint8_t hops = (len >= FRAME_CHAT_SIZE) ? data[FRAME_CHAT_SIZE - 1] : 0;
+      if (hops < MAX_RELAY_HOPS) {
+        portENTER_CRITICAL(&activeInstance->relayMux);
+        if (activeInstance->relayCount < RELAY_QUEUE_SIZE) {
+          // MESH-004: queue the relay frame (copy + increment hop count)
+          int slot = (activeInstance->relayHead + activeInstance->relayCount) % RELAY_QUEUE_SIZE;
+          // Zero the slot first so any bytes beyond len are clean, then copy
+          memset(activeInstance->relayQueue[slot], 0, FRAME_CHAT_SIZE);
+          int copyLen = (len < FRAME_CHAT_SIZE) ? len : FRAME_CHAT_SIZE;
+          memcpy(activeInstance->relayQueue[slot], data, copyLen);
+          // Ensure the frame is exactly FRAME_CHAT_SIZE bytes and bump hop count
+          activeInstance->relayQueue[slot][FRAME_CHAT_SIZE - 1] = hops + 1;
+          activeInstance->relayLen[slot] = FRAME_CHAT_SIZE;
+          activeInstance->relayCount = activeInstance->relayCount + 1;
         }
+        portEXIT_CRITICAL(&activeInstance->relayMux);
       }
     }
   } else if (frameType == FRAME_PRESENCE) {
