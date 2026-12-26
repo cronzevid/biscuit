@@ -51,7 +51,9 @@ void WebDAVHandler::raw(WebServer& server, const String& uri, HTTPRaw& raw) {
   (void)uri;
   if (raw.status == RAW_START) {
     _putPath = getRequestPath(server);
-    if (isProtectedPath(_putPath)) {
+    // WebServer reads raw bodies by Content-Length only: a chunked PUT (macOS Finder) arrives as
+    // 0 bytes and would replace the file with an empty one. handlePut answers 411.
+    if (isProtectedPath(_putPath) || server.hasHeader("Transfer-Encoding")) {
       _putOk = false;
       return;
     }
@@ -393,6 +395,11 @@ void WebDAVHandler::handlePut(WebServer& s) {
 
   if (isProtectedPath(path)) {
     s.send(403, "text/plain", "Forbidden");
+    return;
+  }
+
+  if (s.hasHeader("Transfer-Encoding")) {
+    s.send(411, "text/plain", "Chunked uploads are not supported; send Content-Length");
     return;
   }
 

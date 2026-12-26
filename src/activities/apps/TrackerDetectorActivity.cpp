@@ -65,6 +65,7 @@ void TrackerDetectorActivity::runScan() {
   scan->setActiveScan(true);
   scan->setInterval(100);
   scan->setWindow(99);
+  scan->stop();  // clearResults() must not race the NimBLE host task filling the map
   scan->clearResults();
   scan->start(0, nullptr, true);  // non-blocking
   lastScanTime = millis();
@@ -72,6 +73,8 @@ void TrackerDetectorActivity::runScan() {
 
 void TrackerDetectorActivity::processScanResults() {
   BLEScan* scan = BLEDevice::getScan();
+  // The NimBLE host task inserts into the result map while a scan runs; read it stopped.
+  scan->stop();
   BLEScanResults* results = scan->getResults();
   if (!results) return;
 
@@ -99,7 +102,7 @@ void TrackerDetectorActivity::processScanResults() {
     if (it != devices.end()) {
       it->rssi = dev.getRSSI();
       it->lastSeen = millis();
-      it->seenCount++;
+      if (it->seenCount < UINT8_MAX) it->seenCount++;
     } else if (static_cast<int>(devices.size()) < MAX_TRACKED) {
       devices.push_back({mac, type, static_cast<int8_t>(dev.getRSSI()), 1, millis(), millis(), false});
     }
@@ -108,6 +111,7 @@ void TrackerDetectorActivity::processScanResults() {
   scanCycleCount++;
   lock.unlock();
   scan->clearResults();
+  scan->start(0, nullptr, true);
 }
 
 void TrackerDetectorActivity::checkForFollowers() {
@@ -208,8 +212,11 @@ void TrackerDetectorActivity::loop() {
         return;
       }
 
-      // Process any available scan results each loop iteration
-      processScanResults();
+      // Collect results every 2 s: each pass stops and restarts the scan.
+      if (millis() - lastProcessTime >= PROCESS_INTERVAL_MS) {
+        processScanResults();
+        lastProcessTime = millis();
+      }
 
       // Periodic: trigger new scan, check followers, prune stale
       if (millis() - lastScanTime >= SCAN_INTERVAL_MS || lastScanTime == 0) {

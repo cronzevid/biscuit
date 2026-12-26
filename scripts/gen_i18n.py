@@ -110,6 +110,9 @@ def parse_yaml_file(filepath: str) -> Dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
+SHIPPED_LANGUAGES = {"english", "russian"}
+
+
 def load_translations(
     translations_dir: str,
     verbose: bool = False,
@@ -127,7 +130,9 @@ def load_translations(
     if not yaml_dir.is_dir():
         raise FileNotFoundError(f"Translations directory not found: {translations_dir}")
 
-    yaml_files = sorted(yaml_dir.glob("*.yaml"))
+    # biscuit ships only these UI languages to save flash (~280 KB); the other translation files
+    # stay in the tree so upstream merges keep applying.
+    yaml_files = sorted(f for f in yaml_dir.glob("*.yaml") if f.stem in SHIPPED_LANGUAGES)
     if not yaml_files:
         raise FileNotFoundError(f"No .yaml files found in {translations_dir}")
 
@@ -559,7 +564,8 @@ def generate_keys_header(
     ]
     lines.append("// V1 language.bin migration table (frozen enum order from 2f969a9)")
     lines.append("constexpr Language V1_LANGUAGES[] = {")
-    lines.append("    " + ", ".join(f"Language::{c}" for c in v1_codes) + ",")
+    # Languages not shipped (SHIPPED_LANGUAGES) migrate to English, the default.
+    lines.append("    " + ", ".join(f"Language::{c if c in languages else 'EN'}" for c in v1_codes) + ",")
     lines.append("};")
     lines.append(
         f"constexpr uint8_t V1_LANGUAGE_COUNT = {len(v1_codes)};"

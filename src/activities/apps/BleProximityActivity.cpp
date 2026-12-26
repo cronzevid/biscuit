@@ -59,6 +59,7 @@ void BleProximityActivity::startBleScan() {
   scan->setActiveScan(true);
   scan->setInterval(100);
   scan->setWindow(99);
+  scan->stop();  // clearResults() must not race the NimBLE host task filling the map
   scan->clearResults();
   scan->start(0, nullptr, true);  // non-blocking
 }
@@ -91,9 +92,13 @@ void BleProximityActivity::loop() {
   if (scanning && scanInitialized) {
     BLEScan* scan = BLEDevice::getScan();
     BLEScanResults* results = scan->getResults();
-    const int count = results ? results->getCount() : 0;
+    int count = results ? results->getCount() : 0;
 
     if (count > 0 || (millis() - lastScanTime > 4000)) {
+      // The NimBLE host task inserts into the result map while a scan runs; stop it before
+      // reading and clearing the map, or clearResults() frees entries the host is still using.
+      scan->stop();
+      count = results ? results->getCount() : 0;
       const unsigned long now = millis();
       RenderLock lock;  // devices/selectorIndex are read by render()
 

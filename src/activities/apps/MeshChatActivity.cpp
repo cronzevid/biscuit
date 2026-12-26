@@ -368,8 +368,8 @@ void MeshChatActivity::renderChatView() const {
   // The old approach copied the full ring buffer (Message[30] = ~6.8KB on the
   // stack), which overflows the 8KB FreeRTOS render task stack on ESP32-C3.
   // We now copy at most MAX_VISIBLE entries, cutting peak stack use to ~3.6KB.
-  static constexpr int MAX_VISIBLE = 16;  // screen fits ~15 lines max
-  Message visibleMsgs[MAX_VISIBLE];       // ~3.6KB instead of 6.8KB
+  // The snapshot (~3.6KB) lives in the object, not on the 8KB render-task stack.
+  Message* visibleMsgs = renderSnapshot;
   int visibleCount = 0;
   int localCount, localHead, localScroll;
 

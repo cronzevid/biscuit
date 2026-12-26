@@ -60,16 +60,23 @@ bool HalStorage::writeFile(const char* path, const String& content) {
 bool HalStorage::writeFileAtomic(const char* path, const uint8_t* data, const size_t len) {
   StorageLock lock;
   const std::string tmp = std::string(path) + ".tmp";
+  // Write to <path>.new and only rename it to <path>.tmp once synced, so recoverAtomic() never
+  // promotes a half-written file (e.g. power lost during the very first write).
+  const std::string fresh = std::string(path) + ".new";
   {
-    FsFile f = SDCard.open(tmp.c_str(), O_WRITE | O_CREAT | O_TRUNC);
+    FsFile f = SDCard.open(fresh.c_str(), O_WRITE | O_CREAT | O_TRUNC);
     if (!f) return false;
     const size_t written = len > 0 ? f.write(data, len) : 0;
     const bool ok = written == len && f.sync();
     f.close();
     if (!ok) {
-      SDCard.remove(tmp.c_str());
+      SDCard.remove(fresh.c_str());
       return false;
     }
+  }
+  if ((SDCard.exists(tmp.c_str()) && !SDCard.remove(tmp.c_str())) || !SDCard.rename(fresh.c_str(), tmp.c_str())) {
+    SDCard.remove(fresh.c_str());
+    return false;
   }
   // FAT rename does not replace an existing target.
   if (SDCard.exists(path) && !SDCard.remove(path)) {

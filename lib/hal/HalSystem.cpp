@@ -115,14 +115,34 @@ void clearPanic() {
   clearLastLogs();
 }
 
+// Watchdog timeouts and CPU exceptions never reach panic_abort(), so panicMessage stays empty
+// for them; fall back to the reset reason instead of reporting "no reason".
+static std::string panicReason() {
+  if (panicMessage[0] != '\0') return panicMessage;
+  switch (esp_reset_reason()) {
+    case ESP_RST_TASK_WDT:
+      return "Task watchdog timeout";
+    case ESP_RST_INT_WDT:
+      return "Interrupt watchdog timeout";
+    case ESP_RST_WDT:
+      return "Watchdog reset";
+    case ESP_RST_CPU_LOCKUP:
+      return "CPU lockup";
+    case ESP_RST_PANIC:
+      return "CPU exception (see stack memory)";
+    default:
+      return "";
+  }
+}
+
 std::string getPanicInfo(bool full) {
   if (!full) {
-    return panicMessage;
+    return panicReason();
   } else {
     std::string info;
 
     info += "CrossPoint version: " CROSSPOINT_VERSION;
-    info += "\n\nPanic reason: " + std::string(panicMessage);
+    info += "\n\nPanic reason: " + panicReason();
     info += "\n\nLast logs:\n" + getLastLogs();
     info += "\n\nStack memory:\n";
 

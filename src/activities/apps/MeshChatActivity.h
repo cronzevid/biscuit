@@ -44,6 +44,9 @@ class MeshChatActivity final : public Activity {
   // Messages (ring buffer using fixed array)
   static constexpr int MAX_MESSAGES = 30;
   Message messages[MAX_MESSAGES];
+  // render()-only copy of the visible messages; render runs on one task, so a member is safe.
+  static constexpr int MAX_VISIBLE = 16;  // screen fits ~15 lines max
+  mutable Message renderSnapshot[MAX_VISIBLE];
   int messageCount = 0;
   int messageHead = 0;
   int scrollOffset = 0;

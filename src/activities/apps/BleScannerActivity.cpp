@@ -68,8 +68,9 @@ void BleScannerActivity::startBleScan() {
   scan->setActiveScan(true);
   scan->setInterval(100);
   scan->setWindow(99);
+  scan->stop();  // clearResults() must not race the NimBLE host task filling the map
   scan->clearResults();
-  scan->start(0, nullptr, true);  // non-blocking: scan once, return immediately
+  scan->start(0, nullptr, true);  // non-blocking, continuous
 }
 
 void BleScannerActivity::stopBleScan() {
@@ -458,6 +459,10 @@ void BleScannerActivity::loop() {
     int count = results ? results->getCount() : 0;
 
     if (count > 0 || (millis() - lastScanTime > 4000)) {
+      // The NimBLE host task inserts into the result map while a scan runs; stop it before
+      // reading and clearing the map, or clearResults() frees entries the host is still using.
+      scan->stop();
+      count = results ? results->getCount() : 0;
       RenderLock lock;  // devices is read by render()
       // Merge new results
       for (int i = 0; i < count; i++) {

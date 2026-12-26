@@ -92,6 +92,7 @@ void PhoneTetherActivity::startBleScan() {
   scan->setActiveScan(true);
   scan->setInterval(100);
   scan->setWindow(99);
+  scan->stop();  // clearResults() must not race the NimBLE host task filling the map
   scan->clearResults();
   scan->start(0, nullptr, true);  // non-blocking, continuous
   lastScanTime = millis();
@@ -99,6 +100,8 @@ void PhoneTetherActivity::startBleScan() {
 
 void PhoneTetherActivity::processScanResults() {
   BLEScan* scan = BLEDevice::getScan();
+  // The NimBLE host task inserts into the result map while a scan runs; read it stopped.
+  scan->stop();
   BLEScanResults* results = scan->getResults();
   if (!results) return;
 

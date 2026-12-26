@@ -5,36 +5,41 @@
 #include <Preferences.h>
 #include <WiFi.h>
 
+// The radios are also switched by code that bypasses this class (WifiSelectionActivity calls
+// WiFi.mode() directly), so every decision reads the real radio state, not a cached enum.
+RadioManager::RadioState RadioManager::getState() const {
+  if (BLEDevice::getInitialized()) return RadioState::BLE;
+  if (WiFi.getMode() != WIFI_MODE_NULL) return RadioState::WIFI;
+  return RadioState::OFF;
+}
+
 bool RadioManager::ensureWifi() {
-  if (state == RadioState::WIFI) return true;
+  if (BLEDevice::getInitialized()) deinitBle();
+  if (WiFi.getMode() & WIFI_MODE_STA) return true;  // AP-only (left by another app) switches to STA
 
-  if (state == RadioState::BLE) {
-    deinitBle();
+  if (!WiFi.mode(WIFI_STA)) {
+    LOG_ERR("RADIO", "WiFi start failed, heap: %d", ESP.getFreeHeap());
+    return false;
   }
-
-  WiFi.mode(WIFI_STA);
-  state = RadioState::WIFI;
   LOG_DBG("RADIO", "Switched to WiFi mode, heap: %d", ESP.getFreeHeap());
   return true;
 }
 
 bool RadioManager::ensureBle() {
-  if (state == RadioState::BLE) return true;
+  if (WiFi.getMode() != WIFI_MODE_NULL) deinitWifi();
+  if (BLEDevice::getInitialized()) return true;
 
-  if (state == RadioState::WIFI) {
-    deinitWifi();
+  if (!BLEDevice::init("biscuit")) {
+    LOG_ERR("RADIO", "BLE init failed, heap: %d", ESP.getFreeHeap());
+    return false;
   }
-
-  BLEDevice::init("biscuit");
-  state = RadioState::BLE;
   LOG_DBG("RADIO", "Switched to BLE mode, heap: %d", ESP.getFreeHeap());
   return true;
 }
 
 void RadioManager::shutdown() {
-  if (state == RadioState::WIFI) deinitWifi();
-  if (state == RadioState::BLE) deinitBle();
-  state = RadioState::OFF;
+  if (WiFi.getMode() != WIFI_MODE_NULL) deinitWifi();
+  if (BLEDevice::getInitialized()) deinitBle();
 }
 
 void RadioManager::deinitWifi() {

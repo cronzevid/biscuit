@@ -12,6 +12,8 @@ class PasswordStore {
  private:
   static PasswordStore instance;
   std::vector<PasswordEntry> entries;
+  // The file exists but could not be read/parsed: saving would overwrite it with an empty list.
+  bool loadFailed = false;
 
   static constexpr size_t MAX_ENTRIES = 50;
 

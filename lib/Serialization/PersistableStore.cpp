@@ -11,7 +11,8 @@ bool PersistableStoreBase::writeDocToFile(const char* path, const JsonDocument& 
   Storage.mkdir("/.crosspoint");
   String json;
   serializeJson(doc, json);
-  if (!Storage.writeFile(path, json)) {
+  // Atomic: a power loss mid-write must not leave truncated JSON (settings/Wi-Fi would reset).
+  if (!Storage.writeFileAtomic(path, reinterpret_cast<const uint8_t*>(json.c_str()), json.length())) {
     LOG_ERR("PERSIST", "Failed to write %s", path);
     return false;
   }
@@ -19,6 +20,7 @@ bool PersistableStoreBase::writeDocToFile(const char* path, const JsonDocument& 
 }
 
 bool PersistableStoreBase::readDocFromFile(const char* path, JsonDocument& doc) {
+  Storage.recoverAtomic(path);
   if (!Storage.exists(path)) {
     return false;  // Expected on first boot — not an error.
   }

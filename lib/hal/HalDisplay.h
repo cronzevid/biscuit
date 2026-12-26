@@ -55,6 +55,9 @@ class HalDisplay {
   // Power management
   void deepSleep();
 
+  void setInverted(bool inverted) { einkDisplay.setInverted(inverted); }
+  bool isInverted() const { return einkDisplay.isInverted(); }
+
   // Access to frame buffer
   uint8_t* getFrameBuffer() const;
 

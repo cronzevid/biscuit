@@ -24,7 +24,7 @@ class RadioManager {
   // Shut down all radios
   void shutdown();
 
-  RadioState getState() const { return state; }
+  RadioState getState() const;
 
   // Check if disclaimer has been acknowledged (stored in NVS)
   bool isDisclaimerAcknowledged() const;
@@ -32,7 +32,6 @@ class RadioManager {
 
  private:
   RadioManager() = default;
-  RadioState state = RadioState::OFF;
 
   void deinitWifi();
   void deinitBle();

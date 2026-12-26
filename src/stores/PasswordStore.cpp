@@ -12,6 +12,10 @@ constexpr char PASSWORD_FILE[] = "/.crosspoint/passwords.json";
 }
 
 bool PasswordStore::saveToFile() const {
+  if (loadFailed) {
+    LOG_ERR("PWS", "Refusing to save: %s exists but failed to load", PASSWORD_FILE);
+    return false;
+  }
   Storage.mkdir("/.crosspoint");
 
   JsonDocument doc;
@@ -31,11 +35,13 @@ bool PasswordStore::saveToFile() const {
 bool PasswordStore::loadFromFile() {
   Storage.recoverAtomic(PASSWORD_FILE);
   if (!Storage.exists(PASSWORD_FILE)) {
+    loadFailed = false;
     return false;
   }
 
   String json = Storage.readFile(PASSWORD_FILE);
   if (json.isEmpty()) {
+    loadFailed = true;  // e.g. out of memory: keep the file, block saves until a load succeeds
     return false;
   }
 
@@ -43,8 +49,10 @@ bool PasswordStore::loadFromFile() {
   auto error = deserializeJson(doc, json);
   if (error) {
     LOG_ERR("PWS", "JSON parse error: %s", error.c_str());
+    loadFailed = true;
     return false;
   }
+  loadFailed = false;
 
   entries.clear();
   JsonArray arr = doc["entries"].as<JsonArray>();
