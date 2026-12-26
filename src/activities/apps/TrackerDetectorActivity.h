@@ -27,6 +27,7 @@ class TrackerDetectorActivity final : public Activity {
     unsigned long firstSeen;
     unsigned long lastSeen;
     bool flagged;
+    uint8_t addrType;  // BLE address type, needed to connect for the sound request
   };
 
   enum State { IDLE, MONITORING, ALERT };
@@ -54,6 +55,13 @@ class TrackerDetectorActivity final : public Activity {
   static constexpr unsigned long FOLLOW_TIME_MS = 1800000;
   static constexpr unsigned long STALE_TIMEOUT_MS = 3600000;
   int alertCount = 0;
+  char soundMsg[48] = {};
+  unsigned long soundMsgUntil = 0;
+  class BLEClient* soundClient = nullptr;
+
+  // Ask a tracker to play its sound (DULT non-owner request, Apple Find My, AirTag), so a
+  // tracker planted on you can be found. Trackers only honour it away from their owner.
+  void playSound(int deviceIndex);
 
   void startMonitoring();
   void stopMonitoring();

@@ -5,6 +5,12 @@
 #include <Logging.h>
 #include <WiFi.h>
 #include <WiFiClient.h>
+#include <esp_netif.h>
+#include <esp_netif_net_stack.h>
+#include <lwip/etharp.h>
+
+#include <algorithm>
+#include <cstring>
 
 #include <string>
 
@@ -48,6 +54,7 @@ void HostScannerActivity::startHostScan() {
     hosts.clear();
   }
   scanProgress = 0;
+  arpPending = false;
 
   uint32_t localIp = WiFi.localIP();
   uint32_t mask = WiFi.subnetMask();
@@ -59,40 +66,106 @@ void HostScannerActivity::startHostScan() {
   if (scanTotal < 0) scanTotal = 0;
 }
 
+namespace {
+struct ArpBatch {
+  uint32_t network;
+  int first;
+  int count;
+};
+struct ArpRead {
+  uint32_t network;
+  uint32_t mask;
+  uint32_t ips[ARP_TABLE_SIZE];
+  uint8_t macs[ARP_TABLE_SIZE][6];
+  int found;
+};
+struct netif* staNetif() {
+  esp_netif_t* sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+  return sta ? static_cast<struct netif*>(esp_netif_get_netif_impl(sta)) : nullptr;
+}
+// Both run in the lwIP thread (esp_netif_tcpip_exec), as lwIP's ARP API requires.
+esp_err_t sendArpBatch(void* ctx) {
+  const auto* batch = static_cast<const ArpBatch*>(ctx);
+  struct netif* nif = staNetif();
+  if (!nif) return ESP_FAIL;
+  for (int i = 0; i < batch->count; i++) {
+    ip4_addr_t ip;
+    ip.addr = batch->network | __builtin_bswap32(static_cast<uint32_t>(batch->first + i));
+    etharp_request(nif, &ip);
+  }
+  return ESP_OK;
+}
+esp_err_t readArpTable(void* ctx) {
+  auto* read = static_cast<ArpRead*>(ctx);
+  read->found = 0;
+  for (size_t i = 0; i < ARP_TABLE_SIZE; i++) {
+    ip4_addr_t* ip = nullptr;
+    struct netif* nif = nullptr;
+    struct eth_addr* eth = nullptr;
+    if (!etharp_get_entry(i, &ip, &nif, &eth) || !ip || !eth) continue;
+    if ((ip->addr & read->mask) != read->network) continue;
+    read->ips[read->found] = ip->addr;
+    memcpy(read->macs[read->found], eth->addr, 6);
+    read->found++;
+  }
+  return ESP_OK;
+}
+}  // namespace
+
+void HostScannerActivity::collectArpReplies() {
+  ArpRead read{};
+  read.mask = WiFi.subnetMask();
+  read.network = static_cast<uint32_t>(WiFi.localIP()) & read.mask;
+  if (esp_netif_tcpip_exec(readArpTable, &read) != ESP_OK) return;
+  const uint32_t own = WiFi.localIP();
+  bool added = false;
+  for (int i = 0; i < read.found; i++) {
+    if (read.ips[i] == own) continue;
+    bool known = false;
+    for (const auto& h : hosts) known |= h.ip == read.ips[i];
+    if (known) continue;
+    Host host;
+    host.ip = read.ips[i];
+    memcpy(host.mac, read.macs[i], 6);
+    RenderLock lock;  // hosts is read by render()
+    hosts.push_back(host);
+    added = true;
+  }
+  if (added) {
+    RenderLock lock;
+    // Keep the list in address order (host part is the high byte).
+    std::sort(hosts.begin(), hosts.end(),
+              [](const Host& a, const Host& b) { return __builtin_bswap32(a.ip) < __builtin_bswap32(b.ip); });
+  }
+}
+
+// ARP finds every device on the subnet, including ones with no open TCP port
+// (the old TCP:80 probe missed phones, printers and most IoT gear).
 void HostScannerActivity::scanNextHost() {
+  if (arpPending) {
+    if (millis() - arpSentMs < ARP_WAIT_MS) return;
+    collectArpReplies();
+    arpPending = false;
+    requestUpdate();
+    return;
+  }
   if (scanProgress >= scanTotal) {
     state = HOST_LIST;
     requestUpdate();
     return;
   }
-
-  scanProgress++;
-  uint32_t localIp = WiFi.localIP();
-  uint32_t mask = WiFi.subnetMask();
-  uint32_t network = localIp & mask;
-  // Host number goes into the last octet, i.e. the high byte (network byte order).
-  uint32_t targetIp = network | __builtin_bswap32(static_cast<uint32_t>(scanProgress));
-
-  // Skip own IP
-  if (targetIp == localIp) return;
-
-  // Try TCP connect to port 80 with short timeout
-  WiFiClient client;
-  client.setTimeout(200);
-  IPAddress addr(targetIp);
-
-  if (client.connect(addr, 80)) {
-    client.stop();
-    Host host;
-    host.ip = targetIp;
-    {
-      RenderLock lock;  // hosts is read by render()
-      hosts.push_back(host);
-    }
+  ArpBatch batch;
+  batch.network = static_cast<uint32_t>(WiFi.localIP()) & static_cast<uint32_t>(WiFi.subnetMask());
+  batch.first = scanProgress + 1;
+  batch.count = std::min(ARP_BATCH, scanTotal - scanProgress);
+  if (esp_netif_tcpip_exec(sendArpBatch, &batch) != ESP_OK) {
+    state = HOST_LIST;
     requestUpdate();
+    return;
   }
-
-  if (scanProgress % 10 == 0) requestUpdate();
+  scanProgress += batch.count;
+  arpSentMs = millis();
+  arpPending = true;
 }
 
 void HostScannerActivity::startPortScan(int hostIndex) {
@@ -134,9 +207,13 @@ void HostScannerActivity::saveToCsv() {
   char filename[64];
   snprintf(filename, sizeof(filename), "/biscuit/scans/hostscan_%lu.csv", millis());
 
-  String csv = "IP,Open Ports\n";
+  String csv = "IP,MAC,Open Ports\n";
   for (const auto& host : hosts) {
+    char mac[19];
+    snprintf(mac, sizeof(mac), ",%02X:%02X:%02X:%02X:%02X:%02X", host.mac[0], host.mac[1], host.mac[2], host.mac[3],
+             host.mac[4], host.mac[5]);
     csv += ipToString(host.ip).c_str();
+    csv += mac;
     csv += ",";
     for (size_t i = 0; i < host.openPorts.size(); i++) {
       if (i > 0) csv += ";";
@@ -289,7 +366,13 @@ void HostScannerActivity::render(RenderLock&&) {
   } else {
     GUI.drawList(
         renderer, Rect{0, contentTop, pageWidth, contentHeight}, static_cast<int>(hosts.size()), selectorIndex,
-        [this](int i) -> std::string { return ipToString(hosts[i].ip); }, nullptr);
+        [this](int i) -> std::string { return ipToString(hosts[i].ip); },
+        [this](int i) -> std::string {
+          const uint8_t* m = hosts[i].mac;
+          char mac[18];
+          snprintf(mac, sizeof(mac), "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
+          return mac;
+        });
   }
 
   const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), "", "");

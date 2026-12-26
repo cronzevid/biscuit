@@ -22,6 +22,7 @@ class HostScannerActivity final : public Activity {
 
   struct Host {
     uint32_t ip;
+    uint8_t mac[6] = {};
     std::vector<uint16_t> openPorts;
   };
 
@@ -33,6 +34,12 @@ class HostScannerActivity final : public Activity {
   int scanTotal = 254;
   int portScanProgress = 0;
   int selectedHost = -1;
+  // ARP sweep: request a batch, give replies time to land in lwIP's ARP table, then read it.
+  static constexpr int ARP_BATCH = 8;  // lwIP's ARP table holds only ~10 entries
+  static constexpr unsigned long ARP_WAIT_MS = 300;
+  bool arpPending = false;
+  unsigned long arpSentMs = 0;
+  void collectArpReplies();
 
   static constexpr uint16_t COMMON_PORTS[] = {21, 22, 23, 25, 53, 80, 139, 443, 445, 993, 3389, 5900, 8080, 8443};
   static constexpr int NUM_PORTS = 14;

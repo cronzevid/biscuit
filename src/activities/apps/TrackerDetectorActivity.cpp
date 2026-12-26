@@ -1,6 +1,7 @@
 #include "TrackerDetectorActivity.h"
 
 #include <BLEAdvertisedDevice.h>
+#include <BLEClient.h>
 #include <BLEDevice.h>
 #include <BLEScan.h>
 #include <I18n.h>
@@ -30,6 +31,8 @@ void TrackerDetectorActivity::onExit() {
   if (scanInitialized) {
     BLEScan* scan = BLEDevice::getScan();
     scan->stop();
+    delete soundClient;  // belongs to the BLE stack being shut down
+    soundClient = nullptr;
     RADIO.shutdown();
     scanInitialized = false;
   }
@@ -51,6 +54,8 @@ void TrackerDetectorActivity::stopMonitoring() {
   if (scanInitialized) {
     BLEScan* scan = BLEDevice::getScan();
     scan->stop();
+    delete soundClient;  // belongs to the BLE stack being shut down
+    soundClient = nullptr;
     RADIO.shutdown();
     scanInitialized = false;
   }
@@ -104,7 +109,8 @@ void TrackerDetectorActivity::processScanResults() {
       it->lastSeen = millis();
       if (it->seenCount < UINT8_MAX) it->seenCount++;
     } else if (static_cast<int>(devices.size()) < MAX_TRACKED) {
-      devices.push_back({mac, type, static_cast<int8_t>(dev.getRSSI()), 1, millis(), millis(), false});
+      devices.push_back({mac, type, static_cast<int8_t>(dev.getRSSI()), 1, millis(), millis(), false,
+                         dev.getAddressType()});
     }
   }
 
@@ -186,6 +192,57 @@ const char* TrackerDetectorActivity::trackerTypeName(TrackerType type) {
   }
 }
 
+void TrackerDetectorActivity::playSound(const int deviceIndex) {
+  if (deviceIndex < 0 || deviceIndex >= static_cast<int>(devices.size()) || !scanInitialized) return;
+  const TrackedDevice target = devices[deviceIndex];
+  snprintf(soundMsg, sizeof(soundMsg), "Connecting to %s...", trackerTypeName(target.type));
+  soundMsgUntil = millis() + 60000;
+  requestUpdate();
+
+  BLEDevice::getScan()->stop();  // the radio cannot scan and connect at once
+  if (!soundClient) soundClient = BLEDevice::createClient();
+  struct Request {
+    const char* service;
+    const char* characteristic;
+    uint8_t command[3];
+    size_t length;
+  };
+  static const Request REQUESTS[] = {
+      // DULT (IETF unwanted-tracking standard), Apple Find My network, legacy AirTag.
+      {"15190001-12f4-c226-88ed-2ac5579f2a85", "8e0c0001-1d68-fb92-bf61-48377421680e", {0x00, 0x03}, 2},
+      {"0000fd44-0000-1000-8000-00805f9b34fb", "4f860003-943b-49ef-bed4-2f730304427a", {0x01, 0x00, 0x03}, 3},
+      {"7dfc9000-7d1c-4951-86aa-8d9728f8d66c", "7dfc9001-7d1c-4951-86aa-8d9728f8d66c", {0xAF}, 1},
+  };
+  const char* result = "No response (tracker near its owner?)";
+  BLEAddress address(String(target.mac.c_str()), target.addrType);
+  if (!soundClient->connect(address, target.addrType, 10000)) {
+    result = "Could not connect";
+  } else {
+    for (const Request& r : REQUESTS) {
+      BLERemoteService* service = soundClient->getService(r.service);
+      BLERemoteCharacteristic* ch = service ? service->getCharacteristic(r.characteristic) : nullptr;
+      if (!ch || !ch->canWrite()) continue;
+      // The trackers answer on indications/notifications; subscribe as they expect.
+      if (ch->canIndicate()) {
+        ch->subscribe(false, nullptr, true);
+      } else if (ch->canNotify()) {
+        ch->subscribe(true, nullptr, true);
+      }
+      if (ch->writeValue(const_cast<uint8_t*>(r.command), r.length, true)) {
+        result = "Sound requested: listen for it";
+        delay(1500);  // let the tracker act before we drop the link
+        break;
+      }
+    }
+    soundClient->disconnect();
+  }
+  snprintf(soundMsg, sizeof(soundMsg), "%s", result);
+  soundMsgUntil = millis() + 4000;
+  BLEDevice::getScan()->clearResults();
+  BLEDevice::getScan()->start(0, nullptr, true);
+  requestUpdate();
+}
+
 void TrackerDetectorActivity::loop() {
   switch (state) {
     case IDLE:
@@ -241,6 +298,13 @@ void TrackerDetectorActivity::loop() {
         }
       });
 
+      if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) && devCount > 0) {
+        playSound(selectorIndex);
+      }
+      if (soundMsgUntil && millis() >= soundMsgUntil) {
+        soundMsgUntil = 0;
+        requestUpdate();
+      }
       if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
         stopMonitoring();
       }
@@ -248,6 +312,24 @@ void TrackerDetectorActivity::loop() {
     }
 
     case ALERT: {
+      // Keep draining scan results: the continuous scan's result map grows otherwise.
+      if (millis() - lastProcessTime >= PROCESS_INTERVAL_MS) {
+        processScanResults();
+        lastProcessTime = millis();
+      }
+      if (mappedInput.wasReleased(MappedInputManager::Button::Right)) {
+        int seen = 0;
+        for (int i = 0; i < static_cast<int>(devices.size()); i++) {
+          if (devices[i].flagged && seen++ == selectorIndex) {
+            playSound(i);
+            break;
+          }
+        }
+      }
+      if (soundMsgUntil && millis() >= soundMsgUntil) {
+        soundMsgUntil = 0;
+        requestUpdate();
+      }
       const int devCount = static_cast<int>(devices.size());
       buttonNavigator.onNext([this, devCount] {
         if (devCount > 0) {
@@ -367,7 +449,8 @@ void TrackerDetectorActivity::renderMonitoring() const {
   }
   renderer.drawText(SMALL_FONT_ID, 16, pageHeight - metrics.buttonHintsHeight - 20, statusBuf);
 
-  const auto labels = mappedInput.mapLabels(tr(STR_STOP), "", "^", "v");
+  if (soundMsgUntil && millis() < soundMsgUntil) GUI.drawPopup(renderer, soundMsg);
+  const auto labels = mappedInput.mapLabels(tr(STR_STOP), devices.empty() ? "" : "Sound", "^", "v");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
@@ -419,6 +502,7 @@ void TrackerDetectorActivity::renderAlert() const {
         });
   }
 
-  const auto labels = mappedInput.mapLabels(tr(STR_STOP), tr(STR_CONFIRM), "^", "v");
+  if (soundMsgUntil && millis() < soundMsgUntil) GUI.drawPopup(renderer, soundMsg);
+  const auto labels = mappedInput.mapLabels(tr(STR_STOP), tr(STR_CONFIRM), "", "Sound");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }

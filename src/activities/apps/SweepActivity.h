@@ -30,6 +30,7 @@ class SweepActivity final : public Activity {
   int suspiciousCams = 0;
   int rogueAps = 0;
   int skimmers = 0;
+  int gadgets = 0;  // Flipper / Flock / Meta glasses / Pwnagotchi / Pineapple-style APs
 
   void startSweep();
   void scanWifiCameras();

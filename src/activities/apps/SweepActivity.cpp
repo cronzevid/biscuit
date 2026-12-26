@@ -12,6 +12,7 @@
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/DeviceSignatures.h"
 #include "util/RadioManager.h"
 
 // Known camera SSID substrings (uppercase for case-insensitive match)
@@ -52,6 +53,7 @@ void SweepActivity::onEnter() {
   suspiciousCams = 0;
   rogueAps = 0;
   skimmers = 0;
+  gadgets = 0;
   requestUpdate();
 }
 
@@ -82,6 +84,7 @@ void SweepActivity::startSweep() {
   suspiciousCams = 0;
   rogueAps = 0;
   skimmers = 0;
+  gadgets = 0;
   requestUpdate();
 }
 
@@ -94,6 +97,18 @@ void SweepActivity::scanWifiCameras() {
   if (n > 0) {
     for (int i = 0; i < n; i++) {
       String ssidRaw = WiFi.SSID(i);
+      const uint8_t* bssid = WiFi.BSSID(i);
+      if (signatures::isPwnagotchi(bssid)) {
+        char buf[80];
+        snprintf(buf, sizeof(buf), "Pwnagotchi (Wi-Fi handshake grabber) ch%d %ddBm", WiFi.channel(i), WiFi.RSSI(i));
+        addFinding(buf, 2);
+        gadgets++;
+      } else if (const char* vendor = signatures::pineappleVendor(bssid, WiFi.encryptionType(i) == WIFI_AUTH_OPEN)) {
+        char buf[80];
+        snprintf(buf, sizeof(buf), "Rogue-AP hardware (%s): %.24s ch%d", vendor, ssidRaw.c_str(), WiFi.channel(i));
+        addFinding(buf, 2);
+        gadgets++;
+      }
       char upper[65];
       toUpperBuf(ssidRaw.c_str(), upper, sizeof(upper));
 
@@ -218,6 +233,20 @@ void SweepActivity::scanBleThreats() {
         trackersFound++;
       }
 
+      // Gadgets: Flipper Zero, Flock cameras/batteries, Meta smart glasses (may be recording).
+      const uint8_t* payload = dev.getPayload();
+      const size_t payloadLen = dev.getPayloadLength();
+      const char* gadget = signatures::isFlipper(payload, payloadLen)                       ? "Flipper Zero"
+                           : signatures::isMetaGlasses(payload, payloadLen)                 ? "Meta smart glasses"
+                           : signatures::isFlock(payload, payloadLen, dev.getName().c_str()) ? "Flock Safety device"
+                                                                                             : nullptr;
+      if (gadget && !isTracker) {
+        char buf[80];
+        snprintf(buf, sizeof(buf), "%s [%s] %ddBm", gadget, mac.c_str(), static_cast<int>(rssi));
+        addFinding(buf, 2);
+        gadgets++;
+      }
+
       if (isSkimmer) {
         char buf[80];
         snprintf(buf, sizeof(buf), "Suspicious BLE: %s (skimmer OUI) %ddBm",
@@ -327,7 +356,7 @@ void SweepActivity::renderReady() const {
 
   renderer.drawCenteredText(UI_10_FONT_ID, centerY - 60, "Counter-Surveillance Sweep");
   renderer.drawCenteredText(SMALL_FONT_ID, centerY - 30, "WiFi cameras  |  Hidden APs");
-  renderer.drawCenteredText(SMALL_FONT_ID, centerY - 10, "BLE trackers  |  Skimmers");
+  renderer.drawCenteredText(SMALL_FONT_ID, centerY - 10, "BLE trackers, skimmers, gadgets");
   renderer.drawCenteredText(SMALL_FONT_ID, centerY + 20, "~30 second scan");
   renderer.drawCenteredText(SMALL_FONT_ID, centerY + 50, "Press Confirm to start sweep.");
 
@@ -368,7 +397,7 @@ void SweepActivity::renderResults() const {
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
 
-  const int totalThreats = trackersFound + suspiciousCams + rogueAps + skimmers;
+  const int totalThreats = trackersFound + suspiciousCams + rogueAps + skimmers + gadgets;
   char subtitle[48];
   snprintf(subtitle, sizeof(subtitle), "%d threat%s found",
            totalThreats, totalThreats == 1 ? "" : "s");
@@ -380,8 +409,8 @@ void SweepActivity::renderResults() const {
 
   // Summary line
   char summaryBuf[80];
-  snprintf(summaryBuf, sizeof(summaryBuf), "Cams: %d | Hidden APs: %d | Trackers: %d | Skimmers: %d",
-           suspiciousCams, rogueAps, trackersFound, skimmers);
+  snprintf(summaryBuf, sizeof(summaryBuf), "Cams %d | Hidden %d | Trackers %d | Skimmers %d | Gadgets %d",
+           suspiciousCams, rogueAps, trackersFound, skimmers, gadgets);
 
   const int summaryH = renderer.getLineHeight(SMALL_FONT_ID) + 6;
   renderer.drawText(SMALL_FONT_ID, 8, contentTop + 4, summaryBuf);

@@ -31,6 +31,8 @@
 #include "SudokuActivity.h"
 #include "TetrisActivity.h"
 #include "SdFileBrowserActivity.h"
+#include "CsiMotionActivity.h"
+#include "RemoteIdActivity.h"
 #include "SpectrumActivity.h"
 #include "UnitConverterActivity.h"
 #include "VoronoiActivity.h"
@@ -173,6 +175,8 @@ void AppsMenuActivity::loop() {
                 {"WiFi Heat Map", "RSSI mapping walkabout", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<WifiHeatMapActivity>(r, m); }},
                 {"Signal Locator", "Estimate AP position via RSSI", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SignalTriangulationActivity>(r, m); }},
                 {"Spectrum (SDR)", "2.4 GHz spectrum, waterfall, locator", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SpectrumActivity>(r, m); }},
+                {"Drone Remote ID", "Drones, their position and pilot", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<RemoteIdActivity>(r, m); }},
+                {"Motion Sensor", "Detect movement via Wi-Fi CSI", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<CsiMotionActivity>(r, m); }},
                 {"Deauth Detector", "Monitor deauth frame spikes", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<DeauthDetectorActivity>(r, m); }},
             };
             app = std::make_unique<AppCategoryActivity>(renderer, mappedInput, "Recon", std::move(e), true, 0);
@@ -385,6 +389,8 @@ void AppsMenuActivity::loop() {
               {"WiFi Heat Map", "RSSI mapping walkabout", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<WifiHeatMapActivity>(r, m); }},
               {"Signal Locator", "Estimate AP position via RSSI", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SignalTriangulationActivity>(r, m); }},
               {"Spectrum (SDR)", "2.4 GHz spectrum, waterfall, locator", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<SpectrumActivity>(r, m); }},
+              {"Drone Remote ID", "Drones, their position and pilot", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<RemoteIdActivity>(r, m); }},
+              {"Motion Sensor", "Detect movement via Wi-Fi CSI", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<CsiMotionActivity>(r, m); }},
               {"Deauth Detector", "Monitor deauth frame spikes", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<DeauthDetectorActivity>(r, m); }},
           };
           app = std::make_unique<AppCategoryActivity>(renderer, mappedInput, "Recon", std::move(e), true, 0);
