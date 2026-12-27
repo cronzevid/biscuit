@@ -32,6 +32,7 @@
 #include "TetrisActivity.h"
 #include "SdFileBrowserActivity.h"
 #include "BleAnalyzerActivity.h"
+#include "ClientPowerSaveActivity.h"
 #include "BlerpCheckActivity.h"
 #include "CsiMotionActivity.h"
 #include "FoxHuntActivity.h"
@@ -184,6 +185,7 @@ void AppsMenuActivity::loop() {
                 {"Fox Hunt", "Walk toward a device by its signal", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<FoxHuntActivity>(r, m); }},
                 {"MAC Monitor", "Every Wi-Fi device heard, new + random", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<MacMonitorActivity>(r, m); }},
                 {"BLE Analyzer", "Bluetooth by kind, rate, iBeacons", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<BleAnalyzerActivity>(r, m); }},
+                {"Client Power Save", "PM bits, AP buffering, PS tests", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<ClientPowerSaveActivity>(r, m); }},
                 {"Deauth Detector", "Monitor deauth frame spikes", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<DeauthDetectorActivity>(r, m); }},
             };
             app = std::make_unique<AppCategoryActivity>(renderer, mappedInput, "Recon", std::move(e), true, 0);
@@ -402,6 +404,7 @@ void AppsMenuActivity::loop() {
               {"Fox Hunt", "Walk toward a device by its signal", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<FoxHuntActivity>(r, m); }},
               {"MAC Monitor", "Every Wi-Fi device heard, new + random", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<MacMonitorActivity>(r, m); }},
               {"BLE Analyzer", "Bluetooth by kind, rate, iBeacons", UIIcon::Hotspot, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<BleAnalyzerActivity>(r, m); }},
+              {"Client Power Save", "PM bits, AP buffering, PS tests", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<ClientPowerSaveActivity>(r, m); }},
               {"Deauth Detector", "Monitor deauth frame spikes", UIIcon::Wifi, [](GfxRenderer& r, MappedInputManager& m) { return std::make_unique<DeauthDetectorActivity>(r, m); }},
           };
           app = std::make_unique<AppCategoryActivity>(renderer, mappedInput, "Recon", std::move(e), true, 0);
