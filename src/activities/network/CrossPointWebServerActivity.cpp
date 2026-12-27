@@ -17,6 +17,7 @@
 #include "activities/network/CalibreConnectActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/SoftApChannel.h"
 #include "util/PluginEvents.h"
 #include "util/QrUtils.h"
 #include "util/TaskWatchdog.h"
@@ -30,7 +31,6 @@ constexpr uint8_t AP_CHANNEL = 1;
 constexpr uint8_t AP_MAX_CONNECTIONS = 4;
 constexpr int QR_CODE_WIDTH = 198;
 constexpr int QR_CODE_HEIGHT = 198;
-
 // DNS server for captive portal (redirects all DNS queries to our IP)
 DNSServer* dnsServer = nullptr;
 constexpr uint16_t DNS_PORT = 53;
@@ -117,6 +117,7 @@ void CrossPointWebServerActivity::onExit() {
   webServer.reset();
   stopDnsServer();
   MDNS.end();
+  softapchan::detach();
 
   // Web uploads may have installed or removed plugins. Non-touch devices
   // reboot below (setup() re-reads everything), but touch devices end the
@@ -258,13 +259,16 @@ void CrossPointWebServerActivity::startAccessPoint() {
   WiFi.mode(WIFI_AP);
   delay(100);
 
+  // Start on the last channel the user switched to, if the current region still allows it.
+  const uint8_t startChannel = softapchan::startChannel(AP_CHANNEL);
+
   // Start soft AP
   bool apStarted;
   if (AP_PASSWORD && strlen(AP_PASSWORD) >= 8) {
-    apStarted = WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL, false, AP_MAX_CONNECTIONS);
+    apStarted = WiFi.softAP(AP_SSID, AP_PASSWORD, startChannel, false, AP_MAX_CONNECTIONS);
   } else {
     // Open network (no password)
-    apStarted = WiFi.softAP(AP_SSID, nullptr, AP_CHANNEL, false, AP_MAX_CONNECTIONS);
+    apStarted = WiFi.softAP(AP_SSID, nullptr, startChannel, false, AP_MAX_CONNECTIONS);
   }
 
   if (!apStarted) {
@@ -273,7 +277,10 @@ void CrossPointWebServerActivity::startAccessPoint() {
     return;
   }
 
+  softapchan::attach();
   delay(100);  // Wait for AP to fully initialize
+  apInfo = softapchan::info();
+  targetChannel = apInfo.channel;
 
   // Get AP IP address
   const IPAddress apIP = WiFi.softAPIP();
@@ -434,6 +441,7 @@ void CrossPointWebServerActivity::loop() {
             onGoHome();
             return;
           }
+          handleChannelInput();
         }
       }
       lastHandleClientTime = millis();
@@ -444,7 +452,43 @@ void CrossPointWebServerActivity::loop() {
       onGoHome();
       return;
     }
+    handleChannelInput();
+    pollChannelSwitch();
   }
+}
+
+void CrossPointWebServerActivity::handleChannelInput() {
+  if (!isApMode || chan.phase == softapchan::Phase::SWITCHING) return;
+  int dir = 0;
+  if (mappedInput.wasReleased(MappedInputManager::Button::Left)) dir = -1;
+  if (mappedInput.wasReleased(MappedInputManager::Button::Right)) dir = 1;
+  if (dir) {
+    RenderLock lock;
+    targetChannel = apchannel::step(apInfo.range, targetChannel, dir);
+    requestUpdate();
+  } else if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) && targetChannel != apInfo.channel) {
+    softapchan::begin(targetChannel);
+    lastChanPollMs = 0;  // show the new state right away
+  }
+}
+
+void CrossPointWebServerActivity::pollChannelSwitch() {
+  if (!isApMode) return;
+  const unsigned long now = millis();
+  const bool switching = chan.phase == softapchan::Phase::SWITCHING;
+  if (lastChanPollMs && now - lastChanPollMs < (switching ? 100UL : 2000UL)) return;
+  lastChanPollMs = now;
+  softapchan::poll();
+  const softapchan::Info info = softapchan::info();
+  const softapchan::Status status = softapchan::status();
+  RenderLock lock;
+  const bool changed = info.channel != apInfo.channel || info.clients != apInfo.clients ||
+                       status.phase != chan.phase || status.disconnects != chan.disconnects ||
+                       strcmp(status.message, chan.message) != 0;
+  apInfo = info;
+  chan = status;
+  if (switching && chan.phase != softapchan::Phase::SWITCHING) targetChannel = apInfo.channel;
+  if (changed) requestUpdate();
 }
 
 void CrossPointWebServerActivity::render(RenderLock&&) {
@@ -517,6 +561,32 @@ void CrossPointWebServerActivity::renderServerRunning() const {
                       hostnameUrl.c_str());
     renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding + QR_CODE_WIDTH + metrics.verticalSpacing, startY + 100,
                       ipUrl.c_str());
+
+    // Channel control (own SoftAP, moved with CSA)
+    startY += QR_CODE_HEIGHT + metrics.verticalSpacing * 2;
+    char line[72];
+    if (targetChannel != apInfo.channel) {
+      snprintf(line, sizeof(line), "Channel %u  ->  %u", apInfo.channel, targetChannel);
+    } else {
+      snprintf(line, sizeof(line), "Channel %u", apInfo.channel);
+    }
+    renderer.drawText(UI_10_FONT_ID, metrics.contentSidePadding, startY, line, true, EpdFontFamily::BOLD);
+    startY += height10;
+    snprintf(line, sizeof(line), "Region %s: ch %u-%u, HT20  |  %d client(s)  |  CSA %u beacons", apInfo.country,
+             apInfo.range.first, apInfo.range.last, apInfo.clients, apInfo.csaCount);
+    renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding, startY, line);
+    if (chan.message[0]) {
+      startY += renderer.getLineHeight(SMALL_FONT_ID) + 2;
+      renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding, startY, chan.message, true,
+                        chan.phase == softapchan::Phase::FAILED ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+    }
+    if (chan.phase == softapchan::Phase::DONE && chan.clientsAtStart) {
+      // Whether clients followed: the AP drops a station that stays on the old channel (disconnect event).
+      startY += renderer.getLineHeight(SMALL_FONT_ID) + 2;
+      snprintf(line, sizeof(line), "Clients: %d before, %d now, %lu dropped since the switch", chan.clientsAtStart,
+               apInfo.clients, static_cast<unsigned long>(chan.disconnects));
+      renderer.drawText(SMALL_FONT_ID, metrics.contentSidePadding, startY, line);
+    }
   } else {
     startY += metrics.verticalSpacing * 2;
 
@@ -542,7 +612,9 @@ void CrossPointWebServerActivity::renderServerRunning() const {
     renderer.drawCenteredText(SMALL_FONT_ID, startY, hostnameUrl.c_str(), true);
   }
 
-  const auto labels = mappedInput.mapLabels(tr(STR_EXIT), "", "", "");
+  const bool chanKeys = isApMode && chan.phase != softapchan::Phase::SWITCHING;
+  const auto labels = mappedInput.mapLabels(tr(STR_EXIT), chanKeys && targetChannel != apInfo.channel ? "Switch" : "",
+                                            chanKeys ? "Ch-" : "", chanKeys ? "Ch+" : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 

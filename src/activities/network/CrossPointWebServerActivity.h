@@ -6,6 +6,7 @@
 
 #include "NetworkModeSelectionActivity.h"
 #include "activities/Activity.h"
+#include "network/SoftApChannel.h"
 #include "network/CrossPointWebServer.h"
 
 // Web server activity states
@@ -58,6 +59,15 @@ class CrossPointWebServerActivity final : public Activity {
 
   // Cached signal-strength bracket (0..4) for the WiFi indicator.
   int lastWifiBars = 0;
+
+  // Hotspot channel control (AP mode); the radio work is in network/SoftApChannel.
+  softapchan::Info apInfo{};
+  softapchan::Status chan{};
+  uint8_t targetChannel = 0;  // channel picked with Left/Right
+  unsigned long lastChanPollMs = 0;
+
+  void handleChannelInput();
+  void pollChannelSwitch();
 
   void renderServerRunning() const;
   void renderWifiIndicator(int subHeaderTop) const;

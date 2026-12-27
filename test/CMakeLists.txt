@@ -141,6 +141,7 @@ add_test(NAME recursive_dictionary COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT
 # biscuit tests
 add_subdirectory(fft_q15)
 add_subdirectory(device_signatures)
+add_subdirectory(ap_channel)
 add_subdirectory(text_wrap)
 add_subdirectory(crypto_utils)
 add_subdirectory(version_utils)
